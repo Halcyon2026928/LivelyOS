@@ -18,28 +18,28 @@ realme UI 7.0（RMX3820 / Android 16）上把 GT8 Pro 的「灵动窗口」能�
 ├── action.sh                # sh action.sh log|export|status|uninstall
 ├── uninstall.sh             # 卸载清理
 ├── flexwin.conf             # 覆盖目标清单
-├── docs/
-│   └── 灵动窗口实时画面实现方法.md
-├── lsp-module/              # LSPosed 模块源码（无 Gradle，用 build.ps1 手工编译）
-│   ├── build.ps1
-│   ├── src/main/AndroidManifest.xml
-│   ├── src/main/java/io/github/halcyon2026928/livelyos/
-│   │   ├── ModuleEntry.java     # SystemUI 侧钩子入口
-│   │   ├── KeepAliveHook.java   # 保活钩子
-│   │   └── MainActivity.java    # 模块说明页
-│   ├── src/main/assets/xposed_init
-│   └── lsp/META-INF/xposed/{java_init.list,module.prop,scope.list}
-└── tools/                   # 移植/校验用的 Python 脚本（smali 拆分、dex 组包、差分校验）
+└── lsp-module/              # LSPosed 模块源码（无 Gradle，用 build.ps1 手工编译）
+    ├── build.ps1
+    ├── src/main/AndroidManifest.xml
+    ├── src/main/java/io/github/halcyon2026928/livelyos/
+    │   ├── ModuleEntry.java     # SystemUI 侧钩子入口
+    │   ├── KeepAliveHook.java   # 保活钩子
+    │   └── MainActivity.java    # 模块说明页
+    ├── src/main/assets/xposed_init
+    ├── src/main/res/values/{strings.xml,arrays.xml}
+    └── lsp/META-INF/xposed/{java_init.list,module.prop,scope.list}
 ```
 
-## 未入库的二进制
+## 未入库内容
 
 为保持仓库轻量，以下内容不入库，按需自行准备：
 
 - `payload/services.jar`、`payload/oplus-services.jar`：反编译 / 回编译产物，体积大且与本机系统版本强绑定。
 - `payload/livelyport_rmx3820.apk`：由 `lsp-module` 编译得到。
 - `lsp-module/libs/libxposed-api-101.0.1.jar`：libxposed API 101。
-- `res/mipmap-*` 下的 PNG 图标、`tools/smali-*.jar`、`build/` 下的所有中间产物与 zip。
+- `lsp-module/src/main/res/mipmap-*` 下的 PNG 图标。
+- `docs/`、`tools/`：本地分析与移植用文档、Python 脚本（含 smali 工具链），暂时不入库。
+- `build/` 下所有中间产物与 zip。
 
 ## 构建 LSPosed 模块
 
