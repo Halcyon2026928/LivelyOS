@@ -1,0 +1,7 @@
+id=flexwin
+name=灵动窗口 (RMX3820)
+version=v5.0.0
+versionCode=500
+author=gt8p
+description=在 realme UI 7.0 自由浮窗框架上升级「灵动窗口」：挂起态 / 悬浮球 / 灵动面板 / 后台运行配额。版号与 LSP 入口 APK 统一为 5.0.0；LSP 入口 APK 开机/刷模块一律覆盖安装。payload jar 取设备现行版本（services 78C97E47、oplus-services E47C83EA）。debug=1 输出 VERBOSE 日志。
+debug=1

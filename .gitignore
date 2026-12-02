@@ -1,0 +1,26 @@
+# 构建产物
+build/
+dist/
+*.zip
+*.apk
+*.dex
+*.bak
+*.bak_*
+
+# payload 里的 framework jar 体积大，按 README 自行准备
+payload/
+system/
+
+# LSPosed 模块构建产物与第三方依赖
+lsp-module/build/
+lsp-module/libs/*.jar
+lsp-module/libs/*.aar
+
+# 反编译工具
+tools/*.jar
+
+# IDE / 系统
+.idea/
+*.iml
+Thumbs.db
+.DS_Store
