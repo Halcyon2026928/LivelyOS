@@ -1,0 +1,288 @@
+package io.github.halcyon2026928.livelyos;
+
+import android.content.Context;
+import android.content.res.ColorStateList;
+import android.os.Bundle;
+import android.util.Log;
+import android.widget.Toast;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.List;
+
+import io.github.libxposed.api.XposedInterface;
+import io.github.libxposed.api.XposedModule;
+import io.github.libxposed.api.XposedModuleInterface;
+
+public final class ModuleEntry extends XposedModule {
+    private static final String TAG = "LivelyPort";
+    private static final String SYSTEMUI = "com.android.systemui";
+    private static final String MENU_TITLE = "后台运行";
+    private static final int EVENT_LIVELY_RUN = 2006;
+
+    private volatile boolean mSystemUiHooksInstalled;
+
+    @Override
+    public void onModuleLoaded(XposedModuleInterface.ModuleLoadedParam param) {
+        log(Log.INFO, TAG, "module loaded: process=" + param.getProcessName()
+                + ", framework=" + getFrameworkName() + " " + getFrameworkVersion());
+    }
+
+    @Override
+    public void onSystemServerStarting(XposedModuleInterface.SystemServerStartingParam param) {
+        try {
+            log(Log.INFO, TAG, "system_server starting, installing keep-alive hooks");
+            new KeepAliveHook(this, param.getClassLoader()).install();
+        } catch (Throwable t) {
+            log(Log.ERROR, TAG, "keep-alive install failed", t);
+        }
+    }
+
+    @Override
+    public void onPackageLoaded(XposedModuleInterface.PackageLoadedParam param) {
+        if (!SYSTEMUI.equals(param.getPackageName())) {
+            return;
+        }
+        synchronized (this) {
+            if (mSystemUiHooksInstalled) {
+                return;
+            }
+            mSystemUiHooksInstalled = true;
+            try {
+                log(Log.INFO, TAG, "SystemUI package loaded, installing hooks");
+                ClassLoader cl = param.getDefaultClassLoader();
+                installMenuHook(cl);
+                installMenuClickHook(cl);
+                installAnimationHook(cl);
+                installEventProbe(cl);
+                log(Log.INFO, TAG, "SystemUI hooks installed");
+            } catch (Throwable t) {
+                log(Log.ERROR, TAG, "hook installation failed", t);
+            }
+        }
+    }
+
+    private void installMenuHook(ClassLoader cl) {
+        Class<?> manager = findClass("com.oplus.flexibletask.menu.FlexibleMenuManager", cl);
+        if (manager == null) {
+            log(Log.WARN, TAG, "FlexibleMenuManager not found");
+            return;
+        }
+
+        Method initPopupList = findMethod(manager, "initPopupList");
+        if (initPopupList == null) {
+            log(Log.WARN, TAG, "FlexibleMenuManager.initPopupList not found");
+            return;
+        }
+
+        hook(initPopupList)
+                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                .intercept(chain -> {
+                    Object result = chain.proceed();
+                    addLivelyMenuItem(chain.getThisObject(), result, cl);
+                    return result;
+                });
+    }
+
+    @SuppressWarnings("unchecked")
+    private void addLivelyMenuItem(Object self, Object popup, ClassLoader cl) throws Throwable {
+        ArrayList<Object> items = (ArrayList<Object>) getField(self, "mPopupListItems");
+        if (items == null) {
+            return;
+        }
+        for (Object item : items) {
+            Object title = callMethod(item, "getTitle");
+            if (MENU_TITLE.equals(String.valueOf(title))) {
+                return;
+            }
+        }
+
+        Class<?> builderClass = findClass("com.coui.appcompat.poplist.PopupListItem$Builder", cl);
+        if (builderClass == null) {
+            log(Log.WARN, TAG, "PopupListItem.Builder not found");
+            return;
+        }
+        Object builder = builderClass.getDeclaredConstructor().newInstance();
+        callMethod(builder, "reset");
+
+        Class<?> drawableIds = findClass("com.android.wm.shell.R$drawable", cl);
+        int iconId = getStaticIntField(drawableIds, "flexible_mini_icon");
+        ColorStateList colors = findExistingTitleColors(items);
+
+        callMethod(builder, "setIconId", iconId);
+        callMethod(builder, "setTitle", MENU_TITLE);
+        callMethod(builder, "setIsEnable", true);
+        callMethod(builder, "setForceTint", 0);
+        callMethod(builder, "setTitleColorList", colors);
+        callMethod(builder, "setGroupId", 1);
+        items.add(callMethod(builder, "build"));
+
+        if (popup != null) {
+            callMethod(popup, "setItemList", items);
+        }
+        log(Log.INFO, TAG, "added menu item: " + MENU_TITLE);
+    }
+
+    private static ColorStateList findExistingTitleColors(List<?> items) {
+        for (Object item : items) {
+            try {
+                callMethod(item, "getTitle");
+                Object colors = callMethod(item, "getTitleColorList");
+                if (colors instanceof ColorStateList) {
+                    return (ColorStateList) colors;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return ColorStateList.valueOf(-1);
+    }
+
+    private void installMenuClickHook(ClassLoader cl) {
+        Class<?> manager = findClass("com.oplus.flexibletask.menu.FlexibleMenuManager", cl);
+        if (manager == null) {
+            return;
+        }
+        for (Method method : manager.getDeclaredMethods()) {
+            if (!method.getName().contains("lambda$initListener$2")) {
+                continue;
+            }
+            hook(method)
+                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                    .intercept(chain -> handleMenuClick(chain));
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private Object handleMenuClick(XposedInterface.Chain chain) throws Throwable {
+        List<Object> args = chain.getArgs();
+        if (args.size() < 3 || !(args.get(2) instanceof Integer)) {
+            return chain.proceed();
+        }
+        int index = (Integer) args.get(2);
+        Object self = chain.getThisObject();
+        ArrayList<Object> items = (ArrayList<Object>) getField(self, "mPopupListItems");
+        if (items == null || index < 0 || index >= items.size()) {
+            return chain.proceed();
+        }
+        Object title = callMethod(items.get(index), "getTitle");
+        if (!MENU_TITLE.equals(String.valueOf(title))) {
+            return chain.proceed();
+        }
+
+        Bundle bundle = new Bundle();
+        bundle.putBoolean("notify_event_async", true);
+        callMethod(self, "notifySystemMenuEvent", EVENT_LIVELY_RUN, bundle);
+        callMethod(self, "setSystemUIThreadUx", true);
+        setField(self, "mClicked", true);
+        setField(self, "mDoMenuAnimation", false);
+        setField(self, "mHasShowMenu", false);
+        Object popupWindow = getField(self, "mPopupWindow");
+        if (popupWindow != null) {
+            callMethod(popupWindow, "dismiss");
+        }
+        Context context = (Context) getField(self, "mContext");
+        Toast.makeText(context, MENU_TITLE, Toast.LENGTH_SHORT).show();
+        log(Log.INFO, TAG, "menu event sent: " + EVENT_LIVELY_RUN);
+        return null;
+    }
+
+    private void installAnimationHook(ClassLoader cl) {
+        Class<?> manager = findClass("com.oplus.flexibletask.animation.FlexibleAnimationManager", cl);
+        if (manager == null) {
+            return;
+        }
+        for (Method method : manager.getDeclaredMethods()) {
+            if (!"startSpringAnimation".equals(method.getName())) {
+                continue;
+            }
+            hook(method)
+                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                    .intercept(chain -> {
+                        Object[] args = chain.getArgs().toArray();
+                        if (args.length > 2 && Integer.valueOf(EVENT_LIVELY_RUN).equals(args[2])) {
+                            args[2] = 2002;
+                            log(Log.INFO, TAG, "animation event 2006 mapped to mini animation");
+                        }
+                        return chain.proceed(args);
+                    });
+        }
+    }
+
+    private void installEventProbe(ClassLoader cl) {
+        Class<?> manager = findClass("com.oplus.flexibletask.FlexibleTaskManager", cl);
+        if (manager == null) {
+            return;
+        }
+        for (Method method : manager.getDeclaredMethods()) {
+            if (!"notifySystemEvent".equals(method.getName())) {
+                continue;
+            }
+            hook(method)
+                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                    .intercept(chain -> {
+                        List<Object> args = chain.getArgs();
+                        if (args.size() > 1 && Integer.valueOf(EVENT_LIVELY_RUN).equals(args.get(1))) {
+                            log(Log.INFO, TAG, "FlexibleTaskManager received event 2006");
+                        }
+                        return chain.proceed();
+                    });
+        }
+    }
+
+    private static Class<?> findClass(String name, ClassLoader cl) {
+        try {
+            return Class.forName(name, false, cl);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static Method findMethod(Class<?> clazz, String name) {
+        for (Method method : clazz.getDeclaredMethods()) {
+            if (name.equals(method.getName())) {
+                return method;
+            }
+        }
+        return null;
+    }
+
+    private static Field findField(Class<?> clazz, String name) throws NoSuchFieldException {
+        Class<?> current = clazz;
+        while (current != null) {
+            try {
+                Field field = current.getDeclaredField(name);
+                field.setAccessible(true);
+                return field;
+            } catch (NoSuchFieldException ignored) {
+                current = current.getSuperclass();
+            }
+        }
+        throw new NoSuchFieldException(name);
+    }
+
+    private static Object getField(Object target, String name) throws Throwable {
+        return findField(target.getClass(), name).get(target);
+    }
+
+    private static void setField(Object target, String name, Object value) throws Throwable {
+        findField(target.getClass(), name).set(target, value);
+    }
+
+    private static int getStaticIntField(Class<?> clazz, String name) throws Throwable {
+        Field field = findField(clazz, name);
+        return field.getInt(null);
+    }
+
+    private static Object callMethod(Object target, String name, Object... args) throws Throwable {
+        for (Method method : target.getClass().getDeclaredMethods()) {
+            if (!name.equals(method.getName()) || method.getParameterCount() != args.length) {
+                continue;
+            }
+            method.setAccessible(true);
+            return method.invoke(target, args);
+        }
+        throw new NoSuchMethodException(target.getClass().getName() + "." + name);
+    }
+
+}

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">灵动小窗OS</string>
+    <string name="xposed_description">灵动小窗OS · realmeUI 灵动窗口 SystemUI 钩子</string>
+</resources>
