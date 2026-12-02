@@ -21,11 +21,33 @@ if [ "$(fw_uptime_boot)" = "1" ]; then
     fw_log I "boot_guard: 本次开机成功，已清零尝试计数"
 fi
 
-# 0.5 随模块附带 LSPosed 入口 APK：开机一律覆盖安装（不检测是否已装）
+# 0.5 随模块附带 LSPosed 入口 APK：已装版本与模块内 APK 内容一致时不重复安装
+#     只有「未安装」或「模块内 APK 变了（新版本刷入）」才装一次，避免每次开机都重装。
 fw_ensure_lsp_apk() {
     _apk="$MODDIR/payload/livelyport_rmx3820.apk"
+    _pkg=io.github.halcyon2026928.livelyos
+    _old_pkg=com.livelyport.rmx3820
+    _stamp=/data/adb/flexwin/lsp_apk.md5
     [ -f "$_apk" ] || { fw_log W "lsp: 模块内未附带入口 APK"; return 1; }
-    pm list packages 2>/dev/null | grep -q '^package:com.livelyport.rmx3820$' && pm uninstall com.livelyport.rmx3820 >/dev/null 2>&1
+
+    _want=$(md5sum "$_apk" 2>/dev/null | cut -d' ' -f1)
+    _installed=$(pm path "$_pkg" 2>/dev/null | sed -n 's/^package://p' | head -n 1)
+    _have=""
+    [ -n "$_installed" ] && [ -f "$_installed" ] && _have=$(md5sum "$_installed" 2>/dev/null | cut -d' ' -f1)
+    _stamped=""
+    [ -f "$_stamp" ] && _stamped=$(tr -d ' \r\n' < "$_stamp" 2>/dev/null)
+
+    if [ -n "$_want" ] && [ -n "$_installed" ]; then
+        if [ "$_have" = "$_want" ] || [ "$_stamped" = "$_want" ]; then
+            fw_log I "lsp: 入口 APK 与模块一致（$_want），跳过安装"
+            return 0
+        fi
+        fw_log I "lsp: 入口 APK 不一致（已装=${_have:-未知} 模块=$_want），安装一次"
+    else
+        fw_log I "lsp: 入口 APK 未安装，开始安装"
+    fi
+
+    pm list packages 2>/dev/null | grep -q "^package:$_old_pkg$" && pm uninstall "$_old_pkg" >/dev/null 2>&1
     _i2=0
     while [ $_i2 -lt 60 ]; do
         pm path android >/dev/null 2>&1 && break
@@ -33,7 +55,8 @@ fw_ensure_lsp_apk() {
         _i2=$((_i2 + 1))
     done
     if pm install -r -d --user 0 "$_apk" >/dev/null 2>&1; then
-        fw_log I "lsp: 入口 APK 已覆盖安装（${_i2}s 后 pm 就绪）"
+        [ -n "$_want" ] && echo "$_want" > "$_stamp" 2>/dev/null
+        fw_log I "lsp: 入口 APK 已安装（${_i2}s 后 pm 就绪，md5=$_want）"
     else
         fw_log E "lsp: 入口 APK 安装失败，可在 LSPosed 管理器手动安装"
         return 1
