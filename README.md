@@ -30,16 +30,19 @@ realme UI 7.0（RMX3820 / Android 16）上把 GT8 Pro 的「灵动窗口」能�
     └── lsp/META-INF/xposed/{java_init.list,module.prop,scope.list}
 ```
 
-## 未入库内容
+## 仓库内容说明
 
-为保持仓库轻量，以下内容不入库，按需自行准备：
+二进制产物已入库，可开箱组包：
 
-- `payload/services.jar`、`payload/oplus-services.jar`：反编译 / 回编译产物，体积大且与本机系统版本强绑定。
-- `payload/livelyport_rmx3820.apk`：由 `lsp-module` 编译得到。
-- `lsp-module/libs/libxposed-api-101.0.1.jar`：libxposed API 101。
-- `lsp-module/src/main/res/mipmap-*` 下的 PNG 图标。
-- `docs/`、`tools/`：本地分析与移植用文档、Python 脚本（含 smali 工具链），暂时不入库。
-- `build/` 下所有中间产物与 zip。
+| 文件 | 大小 | MD5 |
+|---|---|---|
+| `payload/services.jar` | 26706294 | `78C97E473DE56EC78E62589EE66C356D` |
+| `payload/oplus-services.jar` | 19168319 | `E47C83EA365E2AF1C0CA85D49789DEFB` |
+| `payload/livelyport_rmx3820.apk` | 222739 | `4FD5AC263807DEE1FF93D5E8CED874D8` |
+
+`lsp-module/libs/libxposed-api-101.0.1.jar`（libxposed API 101）与 `lsp-module/src/main/res/mipmap-*` 下的图标同样已入库。
+
+仍未入库：`build/` 下的中间产物与 zip、`docs/`、`tools/`（本地分析文档与移植脚本，含体积较大的 smali 工具链）。
 
 ## 构建 LSPosed 模块
 
