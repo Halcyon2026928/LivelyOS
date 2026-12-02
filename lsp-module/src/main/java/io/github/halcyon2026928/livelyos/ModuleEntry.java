@@ -37,6 +37,12 @@ public final class ModuleEntry extends XposedModule {
         } catch (Throwable t) {
             log(Log.ERROR, TAG, "keep-alive install failed", t);
         }
+        try {
+            log(Log.INFO, TAG, "system_server starting, installing volume key hooks");
+            new VolumeKeyHook(this, param.getClassLoader()).install();
+        } catch (Throwable t) {
+            log(Log.ERROR, TAG, "volume key install failed", t);
+        }
     }
 
     @Override

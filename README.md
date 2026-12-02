@@ -22,8 +22,9 @@ realme UI 7.0（RMX3820 / Android 16）上把 GT8 Pro 的「灵动窗口」能�
     ├── build.ps1
     ├── src/main/AndroidManifest.xml
     ├── src/main/java/io/github/halcyon2026928/livelyos/
-    │   ├── ModuleEntry.java     # SystemUI 侧钩子入口
+    │   ├── ModuleEntry.java     # 钩子入口（保活 + 音量键）
     │   ├── KeepAliveHook.java   # 保活钩子
+    │   ├── VolumeKeyHook.java   # 浮标态音量键接管 + 截屏组合键保护
     │   └── MainActivity.java    # 模块说明页
     ├── src/main/assets/xposed_init
     ├── src/main/res/values/{strings.xml,arrays.xml}
@@ -36,9 +37,9 @@ realme UI 7.0（RMX3820 / Android 16）上把 GT8 Pro 的「灵动窗口」能�
 
 | 文件 | 大小 | MD5 |
 |---|---|---|
-| `payload/services.jar` | 26706294 | `78C97E473DE56EC78E62589EE66C356D` |
+| `payload/services.jar` | 26706286 | `41FB86E75ED03EE0344C129DFCC144C7` |
 | `payload/oplus-services.jar` | 19152831 | `5483876EF825EED38A0D079EB3A8FD7B` |
-| `payload/livelyport_rmx3820.apk` | 222739 | `4FD5AC263807DEE1FF93D5E8CED874D8` |
+| `payload/livelyport_rmx3820.apk` | 222739 | `93CB252C7E8F5939BCD8B565E879B3AB` |
 
 `lsp-module/libs/libxposed-api-101.0.1.jar`（libxposed API 101）与 `lsp-module/src/main/res/mipmap-*` 下的图标同样已入库。
 
