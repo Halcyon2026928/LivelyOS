@@ -86,13 +86,17 @@ public final class ModuleEntry extends XposedModule {
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                 .intercept(chain -> {
                     Object result = chain.proceed();
-                    addLivelyMenuItem(chain.getThisObject(), result, cl);
+                    try {
+                        addLivelyMenuItem(chain.getThisObject(), cl);
+                    } catch (Throwable t) {
+                        log(Log.WARN, TAG, "add lively menu item failed", t);
+                    }
                     return result;
                 });
     }
 
     @SuppressWarnings("unchecked")
-    private void addLivelyMenuItem(Object self, Object popup, ClassLoader cl) throws Throwable {
+    private void addLivelyMenuItem(Object self, ClassLoader cl) throws Throwable {
         ArrayList<Object> items = (ArrayList<Object>) getField(self, "mPopupListItems");
         if (items == null) {
             return;
@@ -123,10 +127,6 @@ public final class ModuleEntry extends XposedModule {
         callMethod(builder, "setTitleColorList", colors);
         callMethod(builder, "setGroupId", 1);
         items.add(callMethod(builder, "build"));
-
-        if (popup != null) {
-            callMethod(popup, "setItemList", items);
-        }
         log(Log.INFO, TAG, "added menu item: " + MENU_TITLE);
     }
 
@@ -180,13 +180,15 @@ public final class ModuleEntry extends XposedModule {
         bundle.putBoolean("notify_event_async", true);
         callMethod(self, "notifySystemMenuEvent", EVENT_LIVELY_RUN, bundle);
         callMethod(self, "setSystemUIThreadUx", true);
-        setField(self, "mClicked", true);
         setField(self, "mDoMenuAnimation", false);
         setField(self, "mHasShowMenu", false);
         Object popupWindow = getField(self, "mPopupWindow");
         if (popupWindow != null) {
             callMethod(popupWindow, "dismiss");
         }
+        // 官方只在 realExeDismiss 的动画回调里把 mClicked 复位；我们自行关闭弹窗不会走到那里，
+        // 若保持 true，lambda$initListener$2 入口会一直打 already clicked 并吞掉后续所有点击。
+        setField(self, "mClicked", false);
         Context context = (Context) getField(self, "mContext");
         Toast.makeText(context, MENU_TITLE, Toast.LENGTH_SHORT).show();
         log(Log.INFO, TAG, "menu event sent: " + EVENT_LIVELY_RUN);

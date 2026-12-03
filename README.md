@@ -4,7 +4,7 @@ realme UI 7.0（RMX3820 / Android 16）上把 GT8 Pro 的「灵动窗口」能�
 
 - KSU 模块：`id=flexwin`，负责在开机时挂载打过补丁的 `services.jar` / `oplus-services.jar`，并随模块下发 LSPosed 入口 APK。
 - LSPosed 模块：包名 `io.github.halcyon2026928.livelyos`，应用名「灵动小窗OS」，作用域 `system`、`com.android.systemui`。
-- 当前版本：KSU 模块 `5.0.1`（`versionCode=501`）；LSP 入口 APK `5.0.0`（`versionCode=500`，5.0.1 未重编 APK）。
+- 当前版本：KSU 模块 `5.0.1`（`versionCode=501`）；LSP 入口 APK `5.0.0`（`versionCode=500`，菜单修复重编，版本号未变）。
 
 ## 目录结构
 
@@ -38,8 +38,8 @@ realme UI 7.0（RMX3820 / Android 16）上把 GT8 Pro 的「灵动窗口」能�
 | 文件 | 大小 | MD5 |
 |---|---|---|
 | `payload/services.jar` | 26706286 | `41FB86E75ED03EE0344C129DFCC144C7` |
-| `payload/oplus-services.jar` | 19152831 | `5483876EF825EED38A0D079EB3A8FD7B` |
-| `payload/livelyport_rmx3820.apk` | 222739 | `93CB252C7E8F5939BCD8B565E879B3AB` |
+| `payload/oplus-services.jar` | 19153267 | `9EF3A44362BEC4DA51067843F38BC7D9` |
+| `payload/livelyport_rmx3820.apk` | 222739 | `F08EB30A224D101668198A206248BF5B` |
 
 `lsp-module/libs/libxposed-api-101.0.1.jar`（libxposed API 101）与 `lsp-module/src/main/res/mipmap-*` 下的图标同样已入库。
 
