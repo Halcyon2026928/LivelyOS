@@ -1,7 +1,7 @@
 id=flexwin
 name=灵动窗口 (RMX3820)
-version=v5.0.1
-versionCode=501
+version=v5.0.2
+versionCode=502
 author=gt8p
-description=在 realme UI 7.0 自由浮窗框架上升级「灵动窗口」：挂起态 / 悬浮球 / 灵动面板 / 后台运行配额。版号保持 5.0.1（APK 5.0.0/500 重编未升号）；LSP 入口 APK 刷模块时安装，开机仅在模块内 APK 内容变化时补装一次。本版修复标题栏菜单点击失效：接管「后台运行」后未复位 mClicked，官方 lambda$initListener$2 入口即打 already clicked 并 return，后续菜单点击全被吞，现改为关闭弹窗后复位 false。payload 取本版产物（services 41FB86E7、oplus-services 9EF3A443）。debug=1 输出 VERBOSE 日志。
+description=在 realme UI 7.0 自由浮窗框架上升级「灵动窗口」：挂起态 / 悬浮球 / 灵动面板 / 后台运行配额。版号 5.0.2，LSP 入口 APK 同步 5.0.2/502；刷模块时安装，开机仅在模块内 APK 内容变化时补装一次。本版修复后台运行（屏外小窗）视频循环重播、音画不同步：1fps 压帧来自 LivelyViewFpsPolicy 的 state==1 分支，后台态 task.getBounds 仍在屏内、几何判屏外无效，现改为 lively 运行态直接跳过压帧，不再下发 setFrameRateTargetControl(1.0f)。payload 取本版产物（services 41FB86E7、oplus-services 553D5CD5）。debug=1 输出 VERBOSE 日志。
 debug=1
