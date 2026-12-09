@@ -6,6 +6,7 @@ import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.os.Build;
@@ -17,6 +18,7 @@ import android.widget.CompoundButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.Switch;
 import android.widget.TextView;
 
@@ -33,6 +35,17 @@ public class SettingsActivity extends Activity {
 
     public static final String KEY_HIDE_BOTTOM_BAR = "hide_bottom_bar";
     public static final String KEY_HIDE_THREE_DOT = "hide_three_dot_menu";
+    /** 首次拖动直达灵动坞（官方默认只有进过坞窗的任务才直达）。 */
+    public static final String KEY_FIRST_DRAG_DOCK = "first_drag_to_dock";
+    /** 后台运行时长（小时）；0 = 不限，1 = 官方默认一小时。 */
+    public static final String KEY_LIVELY_HOURS = "lively_run_hours";
+    /** 解除后台运行数量限制（官方硬编码最多 2 个应用后台运行）。 */
+    public static final String KEY_LIVELY_UNLOCK_COUNT = "lively_unlock_count";
+    /** 清除改为清除应用进程（官方清除只把任务退到后台冻结，开启后直接把卡片应用的进程杀掉）。 */
+    public static final String KEY_CLEAR_KILL_PROCESS = "clear_kill_process";
+
+    /** 后台运行时长档位：1/2/4/8/12 小时 + 不限，默认 1 小时即官方原逻辑。 */
+    private static final int[] HOUR_STEPS = {1, 2, 4, 8, 12, 0};
 
     private static final String UI_PREFS = "ui_prefs";
     public static final String KEY_THEME_MODE = "theme_mode";
@@ -44,6 +57,11 @@ public class SettingsActivity extends Activity {
 
     private Switch bottomBarSwitch;
     private Switch threeDotSwitch;
+    private Switch firstDragSwitch;
+    private Switch livelyCountSwitch;
+    private Switch clearKillSwitch;
+    private SeekBar livelySeek;
+    private TextView livelyValue;
     private boolean syncing = false;
     /** 主题切换后要显示的提示文字：recreate 会重建页面，所以先存下来，在 onCreate 末尾再显示。 */
     private static String sPendingTip;
@@ -87,10 +105,17 @@ public class SettingsActivity extends Activity {
 
         bottomBarSwitch = findViewById(R.id.switch_bottom_bar);
         threeDotSwitch = findViewById(R.id.switch_three_dot);
+        firstDragSwitch = findViewById(R.id.switch_first_drag);
+        livelyCountSwitch = findViewById(R.id.switch_lively_count);
+        clearKillSwitch = findViewById(R.id.switch_clear_kill);
+        livelySeek = findViewById(R.id.seek_lively_hours);
+        livelyValue = findViewById(R.id.tv_lively_value);
 
         // 分组折叠：默认收起，之后按上次记住的状态显示。
         setupGroup(R.id.header_free_window, R.id.items_free_window,
                 R.id.arrow_free_window, "group_free_window_expanded");
+        setupGroup(R.id.header_lively_window, R.id.items_lively_window,
+                R.id.arrow_lively_window, "group_lively_window_expanded");
 
         syncFromPrefs();
 
@@ -108,6 +133,50 @@ public class SettingsActivity extends Activity {
                 writePref(KEY_HIDE_THREE_DOT, isChecked);
             }
         });
+        firstDragSwitch.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                if (syncing) return;
+                writePref(KEY_FIRST_DRAG_DOCK, isChecked);
+            }
+        });
+        livelyCountSwitch.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                if (syncing) return;
+                writePref(KEY_LIVELY_UNLOCK_COUNT, isChecked);
+            }
+        });
+        clearKillSwitch.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                if (syncing) return;
+                writePref(KEY_CLEAR_KILL_PROCESS, isChecked);
+            }
+        });
+
+        if (livelySeek != null) {
+            livelySeek.setMax(HOUR_STEPS.length - 1);
+            livelySeek.setProgressTintList(ColorStateList.valueOf(getColor(R.color.accent_1)));
+            livelySeek.setThumbTintList(ColorStateList.valueOf(getColor(R.color.accent_1)));
+            livelySeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override
+                public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                    if (syncing || livelyValue == null) return;
+                    livelyValue.setText(labelOfLively(hoursOfStep(progress)));
+                }
+
+                @Override
+                public void onStartTrackingTouch(SeekBar seekBar) {
+                }
+
+                @Override
+                public void onStopTrackingTouch(SeekBar seekBar) {
+                    // 只在松手时落盘，拖动过程中只刷文案，避免一路写文件。
+                    writeLivelyHours(hoursOfStep(seekBar.getProgress()));
+                }
+            });
+        }
 
         showPendingTip();
 
@@ -275,7 +344,52 @@ public class SettingsActivity extends Activity {
         syncing = true;
         bottomBarSwitch.setChecked(readPref(KEY_HIDE_BOTTOM_BAR, true));
         threeDotSwitch.setChecked(readPref(KEY_HIDE_THREE_DOT, true));
+        firstDragSwitch.setChecked(readPref(KEY_FIRST_DRAG_DOCK, true));
+        livelyCountSwitch.setChecked(readPref(KEY_LIVELY_UNLOCK_COUNT, true));
+        clearKillSwitch.setChecked(readPref(KEY_CLEAR_KILL_PROCESS, false));
+        int hours = readLivelyHours();
+        if (livelySeek != null) livelySeek.setProgress(stepOfHours(hours));
+        if (livelyValue != null) livelyValue.setText(labelOfLively(hours));
         syncing = false;
+    }
+
+    private int readLivelyHours() {
+        return clampHours(ModulePrefs.get(this).getInt(KEY_LIVELY_HOURS, 1));
+    }
+
+    private void writeLivelyHours(int hours) {
+        ModulePrefs.get(this).edit().putInt(KEY_LIVELY_HOURS, clampHours(hours)).commit();
+        ModulePrefs.makePrefsReadable(this);
+        pushSettings(this);
+        if (livelyValue != null) livelyValue.setText(labelOfLively(hours));
+    }
+
+    /** 档位序号 → 小时数；越界收敛到两端的档位。 */
+    private static int hoursOfStep(int step) {
+        if (step < 0) return HOUR_STEPS[0];
+        if (step >= HOUR_STEPS.length) return HOUR_STEPS[HOUR_STEPS.length - 1];
+        return HOUR_STEPS[step];
+    }
+
+    /** 小时数 → 档位序号；不在档位上的一律回到第一档（1 小时 = 官方默认）。 */
+    private static int stepOfHours(int hours) {
+        for (int i = 0; i < HOUR_STEPS.length; i++) {
+            if (HOUR_STEPS[i] == hours) return i;
+        }
+        return 0;
+    }
+
+    /** 只认 0（不限）、1（官方默认）、2/4/8/12，别的值按 1 小时处理。 */
+    private static int clampHours(int hours) {
+        if (hours == 0 || hours == 1 || hours == 2 || hours == 4 || hours == 8 || hours == 12) {
+            return hours;
+        }
+        return 1;
+    }
+
+    private String labelOfLively(int hours) {
+        if (hours <= 0) return getString(R.string.lively_unlimited);
+        return getString(R.string.lively_hours, hours);
     }
 
     private boolean readPref(String key, boolean def) {
@@ -302,6 +416,10 @@ public class SettingsActivity extends Activity {
             Intent intent = new Intent(SettingsStore.ACTION_PUSH);
             intent.putExtra(KEY_HIDE_BOTTOM_BAR, prefs.getBoolean(KEY_HIDE_BOTTOM_BAR, true));
             intent.putExtra(KEY_HIDE_THREE_DOT, prefs.getBoolean(KEY_HIDE_THREE_DOT, true));
+            intent.putExtra(KEY_FIRST_DRAG_DOCK, prefs.getBoolean(KEY_FIRST_DRAG_DOCK, true));
+            intent.putExtra(KEY_LIVELY_HOURS, clampHours(prefs.getInt(KEY_LIVELY_HOURS, 1)));
+            intent.putExtra(KEY_LIVELY_UNLOCK_COUNT, prefs.getBoolean(KEY_LIVELY_UNLOCK_COUNT, true));
+            intent.putExtra(KEY_CLEAR_KILL_PROCESS, prefs.getBoolean(KEY_CLEAR_KILL_PROCESS, false));
             ctx.sendBroadcast(intent);
         } catch (Throwable ignored) {
         }

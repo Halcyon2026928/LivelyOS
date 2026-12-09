@@ -11,8 +11,12 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 自由小窗装饰（从灵动坞OS / freewindow 项目移植）。
@@ -26,12 +30,28 @@ public class FreeWindowHook implements IXposedHookLoadPackage {
 
     private static final String KEY_HIDE_BOTTOM_BAR = "hide_bottom_bar";
     private static final String KEY_HIDE_THREE_DOT = "hide_three_dot_menu";
+    /** 首次拖动直达灵动坞。 */
+    private static final String KEY_FIRST_DRAG_DOCK = "first_drag_to_dock";
+    /** 后台运行时长（小时），0 = 不限。 */
+    private static final String KEY_LIVELY_HOURS = "lively_run_hours";
+    /** 解除后台运行数量限制。 */
+    private static final String KEY_LIVELY_UNLOCK_COUNT = "lively_unlock_count";
+    /** 清除改为清除应用进程（官方清除只把任务退到后台冻结）。 */
+    private static final String KEY_CLEAR_KILL_PROCESS = "clear_kill_process";
+    /** 后台运行的 应用个数 上限（官方硬编码 2，这里放到 12）。 */
+    private static final int LIVELY_COUNT_LIMIT = 12;
 
     /** 设为 true 时会把 FlexibleTaskCaptionView 的完整视图树打印到 Xposed 日志，便于在真机上确认三点按钮的确切 id。 */
     private static final boolean DUMP_CAPTION_TREE = false;
 
     private boolean hideBottomBar = true;
     private boolean hideThreeDot = true;
+    private boolean firstDragToDock = true;
+    /** 后台运行时长（小时）；1 = 官方原逻辑，0 = 不限。 */
+    private int livelyHours = 1;
+    private boolean livelyUnlockCount = true;
+    /** 清除时是否把卡片应用的进程一并杀掉（默认关，走官方只冻结后台）。 */
+    private boolean clearKillProcess = false;
     /** 配置是否已经从某个渠道读到过（读到后不再重复自举）。 */
     private boolean configLoaded;
     /** 落盘文件是否已经用第一次读到的有效配置自举过。 */
@@ -54,6 +74,8 @@ public class FreeWindowHook implements IXposedHookLoadPackage {
 
     private static FreeWindowHook sInstance;
     private static ClassLoader sClassLoader;
+    /** 「清除」执行前的应用快照（before/after 在同一线程里配对，用 ThreadLocal 传递）。 */
+    private static final ThreadLocal<List<Object[]>> sClearKillTargets = new ThreadLocal<>();
 
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) {
         sInstance = this;
@@ -144,12 +166,22 @@ public class FreeWindowHook implements IXposedHookLoadPackage {
                 hideBottomBar = value == 1;
             } else if (KEY_HIDE_THREE_DOT.equals(key)) {
                 hideThreeDot = value == 1;
+            } else if (KEY_FIRST_DRAG_DOCK.equals(key)) {
+                firstDragToDock = value == 1;
+            } else if (KEY_LIVELY_HOURS.equals(key)) {
+                livelyHours = clampHours(value);
+            } else if (KEY_LIVELY_UNLOCK_COUNT.equals(key)) {
+                livelyUnlockCount = value == 1;
+            } else if (KEY_CLEAR_KILL_PROCESS.equals(key)) {
+                clearKillProcess = value == 1;
             }
         }
         configLoaded = true;
         bootstrapStoreOnce();
         XposedBridge.log(TAG + " config(provider async) -> hideBottomBar=" + hideBottomBar
-                + " hideThreeDot=" + hideThreeDot);
+                + " hideThreeDot=" + hideThreeDot + " firstDragToDock=" + firstDragToDock
+                + " livelyHours=" + livelyHours + " livelyUnlockCount=" + livelyUnlockCount
+                + " clearKillProcess=" + clearKillProcess);
     }
 
     private static synchronized Handler configWorker() {
@@ -178,11 +210,19 @@ public class FreeWindowHook implements IXposedHookLoadPackage {
             }
             hideBottomBar = prefs.getBoolean(KEY_HIDE_BOTTOM_BAR, true);
             hideThreeDot = prefs.getBoolean(KEY_HIDE_THREE_DOT, true);
+            firstDragToDock = prefs.getBoolean(KEY_FIRST_DRAG_DOCK, true);
+            livelyHours = clampHours(prefs.getInt(KEY_LIVELY_HOURS, 1));
+            livelyUnlockCount = prefs.getBoolean(KEY_LIVELY_UNLOCK_COUNT, true);
+            clearKillProcess = prefs.getBoolean(KEY_CLEAR_KILL_PROCESS, false);
             configLoaded = true;
             bootstrapStoreOnce();
             XposedBridge.log(TAG + " config(xprefs readable=" + prefs.getFile().canRead()
                     + ") -> hideBottomBar=" + hideBottomBar
-                    + " hideThreeDot=" + hideThreeDot);
+                    + " hideThreeDot=" + hideThreeDot
+                    + " firstDragToDock=" + firstDragToDock
+                    + " livelyHours=" + livelyHours
+                    + " livelyUnlockCount=" + livelyUnlockCount
+                    + " clearKillProcess=" + clearKillProcess);
         } catch (Throwable t) {
             XposedBridge.log(TAG + " XSharedPreferences error: " + t.getMessage());
         }
@@ -193,9 +233,15 @@ public class FreeWindowHook implements IXposedHookLoadPackage {
         if (map == null || map.isEmpty()) return;
         hideBottomBar = boolOf(map, KEY_HIDE_BOTTOM_BAR, hideBottomBar);
         hideThreeDot = boolOf(map, KEY_HIDE_THREE_DOT, hideThreeDot);
+        firstDragToDock = boolOf(map, KEY_FIRST_DRAG_DOCK, firstDragToDock);
+        livelyHours = clampHours(intOf(map, KEY_LIVELY_HOURS, livelyHours));
+        livelyUnlockCount = boolOf(map, KEY_LIVELY_UNLOCK_COUNT, livelyUnlockCount);
+        clearKillProcess = boolOf(map, KEY_CLEAR_KILL_PROCESS, clearKillProcess);
         configLoaded = true;
         XposedBridge.log(TAG + " config(store) -> hideBottomBar=" + hideBottomBar
-                + " hideThreeDot=" + hideThreeDot);
+                + " hideThreeDot=" + hideThreeDot + " firstDragToDock=" + firstDragToDock
+                + " livelyHours=" + livelyHours + " livelyUnlockCount=" + livelyUnlockCount
+                + " clearKillProcess=" + clearKillProcess);
         // 推送到新值后立刻刷已存在的标题栏，不必等用户重开窗口。
         refreshCaptionPolicies();
     }
@@ -205,6 +251,10 @@ public class FreeWindowHook implements IXposedHookLoadPackage {
         java.util.Map<String, String> map = new java.util.LinkedHashMap<>();
         map.put(KEY_HIDE_BOTTOM_BAR, String.valueOf(hideBottomBar));
         map.put(KEY_HIDE_THREE_DOT, String.valueOf(hideThreeDot));
+        map.put(KEY_FIRST_DRAG_DOCK, String.valueOf(firstDragToDock));
+        map.put(KEY_LIVELY_HOURS, String.valueOf(livelyHours));
+        map.put(KEY_LIVELY_UNLOCK_COUNT, String.valueOf(livelyUnlockCount));
+        map.put(KEY_CLEAR_KILL_PROCESS, String.valueOf(clearKillProcess));
         return map;
     }
 
@@ -223,6 +273,24 @@ public class FreeWindowHook implements IXposedHookLoadPackage {
         String value = map.get(key);
         if (value == null) return def;
         return "true".equalsIgnoreCase(value) || "1".equals(value);
+    }
+
+    private static int intOf(java.util.Map<String, String> map, String key, int def) {
+        String value = map.get(key);
+        if (value == null) return def;
+        try {
+            return Integer.parseInt(value.trim());
+        } catch (Throwable ignored) {
+            return def;
+        }
+    }
+
+    /** 只认 0（不限）、1（官方默认）、2/4/8/12，别的值当默认 1 小时。 */
+    private static int clampHours(int hours) {
+        if (hours == 0 || hours == 1 || hours == 2 || hours == 4 || hours == 8 || hours == 12) {
+            return hours;
+        }
+        return 1;
     }
 
     // ==================== 安装 ====================
@@ -295,6 +363,428 @@ public class FreeWindowHook implements IXposedHookLoadPackage {
         } catch (Throwable t) {
             XposedBridge.log(TAG + " hook FlexibleTaskCaptionView failed: " + t.getMessage());
         }
+
+        // ===== 灵动窗口三项（从 GT8floatdeco 移植；机型限制 gate 按需求不带入）=====
+        hookFirstDragToDock(lpparam.classLoader);
+        hookLivelyTimeout(lpparam.classLoader);
+        hookLivelyCount(lpparam.classLoader);
+        hookJoinLivelyGuard(lpparam.classLoader);
+        // 清除改为清除应用进程（参考 freewindow 的 clearAllDockApps 口径）
+        hookClearToKillProcess(lpparam.classLoader);
+    }
+
+    // ==================== 灵动窗口：清除改为清除应用进程 ====================
+
+    /**
+     * 坞窗底部的「清除」落在 {@code LivelyFloatHandleViewManager.clearAll()}：
+     * 它先把 {@code getLivelyList()} 里的活跃窗口逐个退出到后台（官方口径是任务退后台后被冻结，
+     * 进程还在），再 {@code FloatHandleController.removeAllFloatHandle()}。
+     *
+     * <p>这里在清除前先把这些应用的包名与 userId 存一份快照，等官方清完再逐个
+     * {@code forceStopPackage}，效果等于「清除即杀进程」，而卡片删除仍由官方逻辑完成。</p>
+     */
+    private void hookClearToKillProcess(ClassLoader cl) {
+        try {
+            Class<?> managerClass = XposedHelpers.findClass(
+                    "com.android.server.wm.floathandle.LivelyFloatHandleViewManager", cl);
+            XposedHelpers.findAndHookMethod(managerClass, "clearAll", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    if (!clearKillProcess) return;
+                    try {
+                        sClearKillTargets.set(livelyPackages(cl));
+                    } catch (Throwable t) {
+                        XposedBridge.log(TAG + " 灵动坞OS clear kill: snapshot error " + t.getMessage());
+                    }
+                }
+
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    List<Object[]> targets = sClearKillTargets.get();
+                    sClearKillTargets.remove();
+                    if (!clearKillProcess || targets == null || targets.isEmpty()) return;
+                    for (Object[] target : targets) {
+                        forceStopPackage((String) target[0], (Integer) target[1]);
+                    }
+                }
+            });
+            XposedBridge.log(TAG + " 灵动坞OS LivelyFloatHandleViewManager.clearAll hook success");
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + " hook clearAll failed: " + t.getMessage());
+        }
+    }
+
+    /** 清除前快照：当前坞窗里每个应用的包名 + userId。 */
+    private static List<Object[]> livelyPackages(ClassLoader cl) {
+        List<Object[]> targets = new ArrayList<>();
+        Class<?> controllerClass = XposedHelpers.findClass(
+                "com.android.server.wm.FloatHandleController", cl);
+        Object controller = XposedHelpers.callStaticMethod(controllerClass, "getInstance");
+        if (controller == null) return targets;
+        Object listObj = XposedHelpers.callMethod(controller, "getLivelyList");
+        if (!(listObj instanceof List)) return targets;
+        for (Object info : (List<?>) listObj) {
+            if (info == null) continue;
+            String pkg = null;
+            try {
+                pkg = (String) XposedHelpers.getObjectField(info, "packageName");
+            } catch (Throwable ignored) {
+            }
+            if (pkg == null || pkg.isEmpty()) continue;
+            int userId = 0;
+            try {
+                userId = XposedHelpers.getIntField(info, "userId");
+            } catch (Throwable ignored) {
+            }
+            targets.add(new Object[]{pkg, Integer.valueOf(userId)});
+        }
+        return targets;
+    }
+
+    /** 与 freewindow 的 clearAllDockApps 同一口径：ActivityManager.getService().forceStopPackage。 */
+    private static void forceStopPackage(String pkg, int userId) {
+        try {
+            Object am = XposedHelpers.callStaticMethod(android.app.ActivityManager.class, "getService");
+            XposedHelpers.callMethod(am, "forceStopPackage", pkg, userId);
+            XposedBridge.log(TAG + " 灵动坞OS clear kill: force stopped " + pkg + " userId=" + userId);
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + " clear kill forceStop error(" + pkg + "): " + t.getMessage());
+        }
+    }
+
+    // ==================== 灵动窗口：首次拖动直达坞窗 ====================
+
+    /**
+     * 官方拖动收起的去向由 {@code LivelyDefaultStatePolicy.needDefaultRun(int)} 决定：
+     * 只有 taskId 已经进过坞窗（被 onLivelyChanged 记进 mLivelyList）才返回 true，
+     * 所以第一次拖动总是走普通最小化。这里让它恒为 true，
+     * 外层 {@code isLivelySupportAndEnable()} 仍由官方判断，坞窗没开时不受影响。
+     */
+    private void hookFirstDragToDock(ClassLoader cl) {
+        try {
+            Class<?> policyClass = XposedHelpers.findClass(
+                    "com.android.server.wm.floathandle.LivelyDefaultStatePolicy", cl);
+            XposedHelpers.findAndHookMethod(policyClass, "needDefaultRun", int.class,
+                    new XC_MethodHook() {
+                        @Override
+                        protected void beforeHookedMethod(MethodHookParam param) {
+                            if (!firstDragToDock) return;
+                            try {
+                                int taskId = (int) (Integer) param.args[0];
+                                param.setResult(Boolean.TRUE);
+                                XposedBridge.log(TAG + " 灵动坞OS needDefaultRun forced true taskId=" + taskId);
+                            } catch (Throwable t) {
+                                XposedBridge.log(TAG + " needDefaultRun hook error: " + t.getMessage());
+                            }
+                        }
+                    });
+            XposedBridge.log(TAG + " 灵动坞OS LivelyDefaultStatePolicy.needDefaultRun hook success");
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + " hook needDefaultRun failed: " + t.getMessage());
+        }
+    }
+
+    // ==================== 灵动窗口：后台运行时长 ====================
+
+    /**
+     * 官方「后台运行 1 小时」的判点在
+     * {@code LivelyFloatHandleViewManager$TimeOutPolicy} 里的那个无参 lambda
+     * （{@code lambda$new$0}，原 {@code checkTimeout}）：遍历 {@code mRunningInfos}，
+     * {@code now - mStartTime >= SystemProperties.getLong("debug.livelytimeout", 3600000L)}
+     * 就 {@code exitLively(taskId)}。
+     *
+     * <p>这里不改方法体，而是接管这一次判定：用同一张表、同一个 Handler、同一个
+     * {@code mCheckTimeout} Runnable，按用户选的时长重新算，算完把原方法整段跳过。
+     * 当选「1 小时（官方默认）」时完全不碰，走官方原逻辑。</p>
+     */
+    private void hookLivelyTimeout(ClassLoader cl) {
+        try {
+            Class<?> policyClass = XposedHelpers.findClass(
+                    "com.android.server.wm.floathandle.LivelyFloatHandleViewManager$TimeOutPolicy", cl);
+            Method check = findTimeoutCheck(policyClass);
+            if (check == null) {
+                XposedBridge.log(TAG + " lively timeout: check method not found");
+                return;
+            }
+            XposedBridge.hookMethod(check, new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    if (livelyHours == 1) return;
+                    try {
+                        if (recalcLivelyTimeout(param.thisObject)) {
+                            param.setResult(null);
+                        }
+                    } catch (Throwable t) {
+                        XposedBridge.log(TAG + " lively timeout hook error: " + t.getMessage());
+                    }
+                }
+            });
+            XposedBridge.log(TAG + " 灵动坞OS LivelyFloatHandleViewManager.TimeOutPolicy hook success: "
+                    + check.getName() + " hours=" + livelyHours);
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + " hook lively timeout failed: " + t.getMessage());
+        }
+    }
+
+    /** TimeOutPolicy 里那个无参 void 的超时判定方法（真名 lambda$new$0，备用名判定避开 refresh）。 */
+    private static Method findTimeoutCheck(Class<?> policyClass) {
+        Method fallback = null;
+        for (Method m : policyClass.getDeclaredMethods()) {
+            if (m.getParameterCount() != 0 || m.getReturnType() != void.class) continue;
+            if (m.getName().startsWith("lambda$new")) {
+                m.setAccessible(true);
+                return m;
+            }
+            if (!"refresh".equals(m.getName()) && fallback == null) fallback = m;
+        }
+        if (fallback != null) fallback.setAccessible(true);
+        return fallback;
+    }
+
+    /**
+     * 按用户选的时长重算一遍。返回 true 表示已经处理完、让原方法跳过。
+     *
+     * <p>时长 0 = 不限：把在跑的检查撤掉，永不退出（不额外排期，不引入任何自建定时）。</p>
+     */
+    private boolean recalcLivelyTimeout(Object policy) {
+        Object manager = XposedHelpers.getObjectField(policy, "this$0");
+        Object mapObj = XposedHelpers.getObjectField(policy, "mRunningInfos");
+        if (manager == null || !(mapObj instanceof Map)) return false;
+        Map<?, ?> running = (Map<?, ?>) mapObj;
+
+        Handler handler = (Handler) XposedHelpers.getObjectField(manager, "mHandler");
+        Runnable check = (Runnable) XposedHelpers.getObjectField(policy, "mCheckTimeout");
+        if (handler == null || check == null) return false;
+
+        long cfgMs = livelyHours <= 0 ? 0 : livelyHours * 3600000L;
+        long now = System.currentTimeMillis();
+        long delay = -1;
+        boolean fieldOk = true;
+
+        Iterator<? extends Map.Entry<?, ?>> it = running.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<?, ?> entry = it.next();
+            Object info = entry.getValue();
+            if (info == null) continue;
+            long start = startTimeOf(info);
+            if (start < 0) {
+                fieldOk = false;
+                break;
+            }
+            long elapsed = now - start;
+            if (cfgMs > 0 && elapsed >= cfgMs) {
+                it.remove();
+                int taskId = taskIdOf(info);
+                XposedBridge.log(TAG + " 灵动坞OS lively run timeout(" + livelyHours
+                        + "h) exit taskId=" + taskId);
+                exitLively(manager, taskId);
+                continue;
+            }
+            if (cfgMs > 0) {
+                long wait = cfgMs - elapsed;
+                if (delay < 0 || wait < delay) delay = wait;
+            }
+        }
+        if (!fieldOk) return false;
+
+        handler.removeCallbacks(check);
+        if (cfgMs > 0 && delay > 0) {
+            handler.postDelayed(check, delay);
+        }
+        return true;
+    }
+
+    private static void exitLively(Object manager, int taskId) {
+        try {
+            Class<?> controllerClass = XposedHelpers.findClass(
+                    "com.android.server.wm.FloatHandleController", manager.getClass().getClassLoader());
+            Object controller = XposedHelpers.callStaticMethod(controllerClass, "getInstance");
+            if (controller != null) {
+                XposedHelpers.callMethod(controller, "exitLively", taskId);
+            }
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + " exitLively failed: " + t.getMessage());
+        }
+    }
+
+    private static volatile Field sStartTimeField;
+    private static volatile boolean sStartTimeFieldResolved;
+
+    /** FloatTimeInfo 里的开始时间（long）。读不到返回 -1，上层就交回官方逻辑。 */
+    private static long startTimeOf(Object info) {
+        Field field = sStartTimeField;
+        if (!sStartTimeFieldResolved) {
+            Class<?> clazz = info.getClass();
+            try {
+                field = XposedHelpers.findField(clazz, "mStartTime");
+            } catch (Throwable ignored) {
+                field = null;
+            }
+            if (field == null) {
+                for (Field candidate : clazz.getDeclaredFields()) {
+                    if (candidate.getType() == long.class) {
+                        field = candidate;
+                        break;
+                    }
+                }
+            }
+            if (field != null) {
+                try {
+                    field.setAccessible(true);
+                } catch (Throwable ignored) {
+                }
+            }
+            sStartTimeField = field;
+            sStartTimeFieldResolved = true;
+        }
+        if (field == null) return -1;
+        try {
+            return field.getLong(info);
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+
+    private static int taskIdOf(Object info) {
+        try {
+            return XposedHelpers.getIntField(info, "mTaskId");
+        } catch (Throwable ignored) {
+            try {
+                return XposedHelpers.getIntField(info, "taskId");
+            } catch (Throwable ignored2) {
+                return -1;
+            }
+        }
+    }
+
+    // ==================== 灵动窗口：后台运行数量 ====================
+
+    /**
+     * 官方「最多支持 2 个应用后台运行」落在
+     * {@code FloatHandleController.checkLivelySizeMaybeChangeToStatic(boolean)}：
+     * {@code if (getLivelySize() == 2)} 就把列表里第二个降级成静态。
+     *
+     * <p>这里把阈值挪到 {@link #LIVELY_COUNT_LIMIT}：12 个以内一律跳过官方这段，
+     * 到 12 个时由我们按同样的方式降级一个，其余行为（列表顺序、静态数清理）都不变。</p>
+     */
+    private void hookLivelyCount(ClassLoader cl) {
+        try {
+            Class<?> controllerClass = XposedHelpers.findClass(
+                    "com.android.server.wm.FloatHandleController", cl);
+            XposedHelpers.findAndHookMethod(controllerClass, "checkLivelySizeMaybeChangeToStatic",
+                    boolean.class, new XC_MethodHook() {
+                        @Override
+                        protected void beforeHookedMethod(MethodHookParam param) {
+                            if (!livelyUnlockCount) return;
+                            try {
+                                Object controller = param.thisObject;
+                                int size = (Integer) XposedHelpers.callMethod(controller, "getLivelySize");
+                                if (size < LIVELY_COUNT_LIMIT) {
+                                    // 官方只会对 size == 2 动手，12 以内直接不让它介入
+                                    param.setResult(null);
+                                    return;
+                                }
+                                Object listObj = XposedHelpers.getObjectField(
+                                        controller, "mFloatHandleInfoList");
+                                if (!(listObj instanceof List)) return;
+                                List<?> list = (List<?>) listObj;
+                                if (list.size() < 2) return;
+                                Object victim = list.get(1);
+                                boolean pendingAdd = (Boolean) param.args[0];
+                                XposedHelpers.callMethod(controller, "changeToStatic", victim, pendingAdd);
+                                param.setResult(null);
+                                XposedBridge.log(TAG + " 灵动坞OS lively count limit " + LIVELY_COUNT_LIMIT
+                                        + " reached, demote taskId=" + taskIdOf(victim));
+                            } catch (Throwable t) {
+                                XposedBridge.log(TAG + " lively count hook error: " + t.getMessage());
+                            }
+                        }
+                    });
+            XposedBridge.log(TAG + " 灵动坞OS FloatHandleController.lively count limit -> "
+                    + LIVELY_COUNT_LIMIT);
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + " hook lively count failed: " + t.getMessage());
+        }
+    }
+
+    /**
+     * 新窗口进坞窗时官方还有第二处硬编码，光改上面那个方法不够：
+     * {@code FloatHandleController.updateInfoMapForAdd()} 里
+     * {@code if (livelySize == 2) changeToStatic(mFloatHandleInfoList.get(livelySize - 1), true)}，
+     * 也就是后台运行已有 2 个时，新来的那个会把前一个踢成静态。
+     *
+     * <p>这里按调用来源把这次降级拦掉（只有从 updateInfoMapForAdd 调进来的改动），
+     * 12 个满员时反过来把新窗口本身按静态加入，保证总数不超。</p>
+     */
+    private void hookJoinLivelyGuard(ClassLoader cl) {
+        try {
+            Class<?> controllerClass = XposedHelpers.findClass(
+                    "com.android.server.wm.FloatHandleController", cl);
+
+            // 参数类型是 floathandle 里的 FloatHandleInfo，直接按类名取容易因包名变化失败，
+            // 这里按方法名 + 参数个数从控制器里捞，不依赖外部类名。
+            for (Method method : controllerClass.getDeclaredMethods()) {
+                if (!"updateInfoMapForAdd".equals(method.getName())) continue;
+                if (method.getParameterCount() != 1) continue;
+                method.setAccessible(true);
+                XposedBridge.hookMethod(method, new XC_MethodHook() {
+                    @Override
+                    protected void beforeHookedMethod(MethodHookParam param) {
+                        if (!livelyUnlockCount) return;
+                        try {
+                            Object info = param.args[0];
+                            if (info == null) return;
+                            if (XposedHelpers.getIntField(info, "type") != 1) return;
+                            int lively = (Integer) XposedHelpers.callMethod(
+                                    param.thisObject, "getLivelySize");
+                            if (lively < LIVELY_COUNT_LIMIT) return;
+                            XposedHelpers.setIntField(info, "type", 0);
+                            XposedBridge.log(TAG + " 灵动坞OS lively full(" + LIVELY_COUNT_LIMIT
+                                    + "), add new window as static taskId=" + taskIdOf(info));
+                        } catch (Throwable t) {
+                            XposedBridge.log(TAG + " updateInfoMapForAdd guard error: " + t.getMessage());
+                        }
+                    }
+                });
+            }
+
+            for (Method method : controllerClass.getDeclaredMethods()) {
+                if (!"changeToStatic".equals(method.getName())) continue;
+                if (method.getReturnType() != int.class || method.getParameterCount() != 2) continue;
+                method.setAccessible(true);
+                XposedBridge.hookMethod(method, new XC_MethodHook() {
+                    @Override
+                    protected void beforeHookedMethod(MethodHookParam param) {
+                        if (!livelyUnlockCount) return;
+                        try {
+                            if (!calledFrom("updateInfoMapForAdd")) return;
+                            Object controller = param.thisObject;
+                            int lively = (Integer) XposedHelpers.callMethod(controller, "getLivelySize");
+                            if (lively >= LIVELY_COUNT_LIMIT) return;
+                            param.setResult(0);
+                            XposedBridge.log(TAG + " 灵动坞OS skip updateInfoMap lively demote, lively="
+                                    + lively);
+                        } catch (Throwable t) {
+                            XposedBridge.log(TAG + " changeToStatic guard error: " + t.getMessage());
+                        }
+                    }
+                });
+            }
+            XposedBridge.log(TAG + " 灵动坞OS updateInfoMapForAdd lively demote guard installed");
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + " hook updateInfoMap guard failed: " + t.getMessage());
+        }
+    }
+
+    /** 当前调用栈里是否出现过指定方法名（用来区分 changeToStatic 的调用来源）。 */
+    private static boolean calledFrom(String... methodNames) {
+        for (StackTraceElement e : Thread.currentThread().getStackTrace()) {
+            String name = e.getMethodName();
+            for (String target : methodNames) {
+                if (target.equals(name)) return true;
+            }
+        }
+        return false;
     }
 
     // ==================== 标题栏装饰 ====================

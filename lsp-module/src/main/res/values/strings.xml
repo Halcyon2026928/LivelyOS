@@ -14,6 +14,14 @@
     <string name="hide_three_dot_desc">移除顶部三点按钮（视觉、点击、触摸穿透）</string>
 
     <string name="group_free_window">自由小窗</string>
+    <string name="group_lively_window">灵动窗口</string>
+
+    <string name="first_drag_dock_title">首次拖动直达灵动窗口</string>
+    <string name="lively_unlock_count_title">解除后台运行数量限制</string>
+    <string name="lively_hours_title">解除后台运行时间限制</string>
+    <string name="lively_hours">%1$d 小时</string>
+    <string name="lively_unlimited">不限</string>
+    <string name="clear_kill_process_title">清除改为清除应用进程</string>
 
     <string name="donate_title">支持开发者</string>
     <string name="donate_desc">如果这个模块帮到了你，欢迎请作者喝一杯咖啡；每一份支持都会变成下一次打磨的动力</string>
