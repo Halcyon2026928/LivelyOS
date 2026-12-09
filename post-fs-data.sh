@@ -41,26 +41,17 @@ fw_apply_services_patch() {
     return 0
 }
 
-# 开机自愈：一次没起来就自动跳过挂载（下次开机不再尝试），保证能开机
-# 计数按 boot_id 去重：同一次开机里 pfd.d 兜底入口 + KSU 直调会跑两遍，不能累加两次
+# 幂等去重：只看“当前 mount namespace 里是否已经挂着 payload”。
+# 不能用 /proc/sys/kernel/random/boot_id 计次——KernelSU 在一次开机里会多次执行本脚本，
+# 各次执行处于不同 mount namespace，boot_id 在其中被遮蔽成不同值，计次会把后一次
+# 执行误判成“上次开机没起来”，从而跳过挂载，system_server 拿到的仍是系统原版 jar。
 fw_boot_guard() {
-    [ -f "$MODDIR/force" ] && { fw_log I "boot_guard: force 模式，忽略自愈计数"; return 0; }
-    _st=/data/adb/flexwin
-    mkdir -p "$_st" 2>/dev/null
-    _bid=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)
-    [ -z "$_bid" ] && _bid=unknown
-    if [ "$(cat "$_st/boot_seen" 2>/dev/null)" = "$_bid" ]; then
-        fw_log I "boot_guard: 同一次开机重复调用，跳过（本次已处理）"
+    [ -f "$MODDIR/force" ] && { fw_log I "boot_guard: force 模式"; return 0; }
+    if grep -q ' /system/framework/services\.jar ' /proc/mounts 2>/dev/null; then
+        fw_log I "boot_guard: 本命名空间已挂载 services.jar，跳过"
         return 1
     fi
-    echo "$_bid" > "$_st/boot_seen"
-    _cnt=$(( $(cat "$_st/boot_try" 2>/dev/null || echo 0) + 1 ))
-    echo "$_cnt" > "$_st/boot_try"
-    fw_log I "boot_guard: 第 $_cnt 次尝试 (boot_id=$_bid)"
-    if [ "$_cnt" -gt 1 ]; then
-        fw_log E "boot_guard: 上次尝试未正常开机，本轮跳过 services.jar 挂载（清除 $_st/boot_try 后下次恢复）"
-        return 1
-    fi
+    fw_log I "boot_guard: 本命名空间未挂载，执行 services.jar 挂载"
     return 0
 }
 
@@ -95,25 +86,14 @@ fw_apply_oplus_services_patch() {
     return 0
 }
 
-# 独立自愈计数：一次起不来就本轮跳过（同样按 boot_id 去重）
+# 同样按“本命名空间是否已挂载”去重，不再按 boot_id 计次
 fw_oplus_guard() {
-    [ -f "$MODDIR/force" ] && { fw_log I "oplus_guard: force 模式，忽略自愈计数"; return 0; }
-    _st=/data/adb/flexwin
-    mkdir -p "$_st" 2>/dev/null
-    _bid=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)
-    [ -z "$_bid" ] && _bid=unknown
-    if [ "$(cat "$_st/oplus_seen" 2>/dev/null)" = "$_bid" ]; then
-        fw_log I "oplus_guard: 同一次开机重复调用，跳过（本次已处理）"
+    [ -f "$MODDIR/force" ] && { fw_log I "oplus_guard: force 模式"; return 0; }
+    if grep -q ' /system/framework/oplus-services\.jar ' /proc/mounts 2>/dev/null; then
+        fw_log I "oplus_guard: 本命名空间已挂载 oplus-services.jar，跳过"
         return 1
     fi
-    echo "$_bid" > "$_st/oplus_seen"
-    _cnt=$(( $(cat "$_st/oplus_try" 2>/dev/null || echo 0) + 1 ))
-    echo "$_cnt" > "$_st/oplus_try"
-    fw_log I "oplus_guard: 第 $_cnt 次尝试 (boot_id=$_bid)"
-    if [ "$_cnt" -gt 1 ]; then
-        fw_log E "oplus_guard: 上次尝试未正常开机，本轮跳过 oplus-services 挂载（清除 $_st/oplus_try 后恢复）"
-        return 1
-    fi
+    fw_log I "oplus_guard: 本命名空间未挂载，执行 oplus-services.jar 挂载"
     return 0
 }
 

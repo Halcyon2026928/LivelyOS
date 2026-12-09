@@ -1,10 +1,8 @@
 package io.github.halcyon2026928.livelyos;
 
-import android.content.Context;
 import android.content.res.ColorStateList;
 import android.os.Bundle;
 import android.util.Log;
-import android.widget.Toast;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -42,6 +40,16 @@ public final class ModuleEntry extends XposedModule {
             new VolumeKeyHook(this, param.getClassLoader()).install();
         } catch (Throwable t) {
             log(Log.ERROR, TAG, "volume key install failed", t);
+        }
+        try {
+            log(Log.INFO, TAG, "system_server starting, installing free-window hooks");
+            io.github.halcyon2026928.livelyos.fw.XposedBridge.attach(this, param.getClassLoader());
+            new io.github.halcyon2026928.livelyos.fw.FreeWindowHook().handleLoadPackage(
+                    new io.github.halcyon2026928.livelyos.fw.XC_LoadPackage.LoadPackageParam(
+                            "android", param.getClassLoader(), "android", true));
+            log(Log.INFO, TAG, "free-window hooks installed");
+        } catch (Throwable t) {
+            log(Log.ERROR, TAG, "free-window install failed", t);
         }
     }
 
@@ -189,8 +197,7 @@ public final class ModuleEntry extends XposedModule {
         // 官方只在 realExeDismiss 的动画回调里把 mClicked 复位；我们自行关闭弹窗不会走到那里，
         // 若保持 true，lambda$initListener$2 入口会一直打 already clicked 并吞掉后续所有点击。
         setField(self, "mClicked", false);
-        Context context = (Context) getField(self, "mContext");
-        Toast.makeText(context, MENU_TITLE, Toast.LENGTH_SHORT).show();
+        // 去掉点击"后台运行"时的 Toast（只想执行动作，不需要提示）
         log(Log.INFO, TAG, "menu event sent: " + EVENT_LIVELY_RUN);
         return null;
     }

@@ -1,7 +1,7 @@
 id=flexwin
 name=灵动窗口 (RMX3820)
-version=v5.0.2
-versionCode=502
+version=v5.0.3
+versionCode=503
 author=gt8p
-description=在 realme UI 7.0 自由浮窗框架上升级「灵动窗口」：挂起态 / 悬浮球 / 灵动面板 / 后台运行配额。版号 5.0.2，LSP 入口 APK 同步 5.0.2/502；刷模块时安装，开机仅在模块内 APK 内容变化时补装一次。本版修复后台运行（屏外小窗）视频循环重播、音画不同步：1fps 压帧来自 LivelyViewFpsPolicy 的 state==1 分支，后台态 task.getBounds 仍在屏内、几何判屏外无效，现改为 lively 运行态直接跳过压帧，不再下发 setFrameRateTargetControl(1.0f)。payload 取本版产物（services 41FB86E7、oplus-services 553D5CD5）。debug=1 输出 VERBOSE 日志。
+description=在 realme UI 7.0 自由浮窗框架上升级「灵动窗口」：挂起态 / 悬浮球 / 灵动面板 / 后台运行配额。版号 5.0.3，LSP 入口 APK 同步 5.0.3/503。本版修悬浮球两处：①球内图标顺序改为「最新进球即置顶、不用点开再收回灵动窗口刷新」——原增加链路监听器误用基座 startAvoidAnimator 的 FloatHandleView$7（onAnimationStart 空、onAnimationEnd 只设 containerScaleY，从不转发 SwitchModeAnimCallback），mPendingAddFloatHandleInfo 恒为 null；现改用官方同款 FloatHandleView$4 转发回调，并新增 FloatHandleView$12 承担增加回调（写 mPendingAddFloatHandleInfo、收尾 updateViewForIncrease）。②lively 单图标态容器高度被 pinCollapseContainerHeight 固定成多图标高度，球上下被拉长而宽度不变；现按 shouldShowSingleLivelyCollapsedIcon 走 wrap_content，仅真多图标堆叠才 pin 多图标高度。post-fs-data 挂载去重改为按 mount namespace 判断，不再用 boot_id 计次，避免误判导致开机不挂载。payload 取本版产物（services 41FB86E7、oplus-services A44C7F47）。debug=1 输出 VERBOSE 日志。
 debug=1

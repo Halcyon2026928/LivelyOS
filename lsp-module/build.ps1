@@ -49,6 +49,7 @@ try {
 }
 
 $Sources = @(Get-ChildItem -LiteralPath (Join-Path $Root "src\main\java") -Recurse -Filter *.java | ForEach-Object { $_.FullName })
+$Sources += @(Get-ChildItem -LiteralPath $Gen -Recurse -Filter *.java | ForEach-Object { $_.FullName })
 & $Javac -encoding UTF-8 --release 17 -cp "$AndroidJar;$LibXposedApi" -d $Classes $Sources
 & $Jar --create --file $ClassesJar -C $Classes .
 & $D8 --release --lib $AndroidJar --lib $LibXposedApi --output $DexDir $ClassesJar
