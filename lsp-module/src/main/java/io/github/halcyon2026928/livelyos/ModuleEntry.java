@@ -16,10 +16,12 @@ import io.github.libxposed.api.XposedModuleInterface;
 public final class ModuleEntry extends XposedModule {
     private static final String TAG = "LivelyPort";
     private static final String SYSTEMUI = "com.android.systemui";
+    private static final String LAUNCHER = "com.android.launcher";
     private static final String MENU_TITLE = "后台运行";
     private static final int EVENT_LIVELY_RUN = 2006;
 
     private volatile boolean mSystemUiHooksInstalled;
+    private volatile boolean mLauncherHooksInstalled;
 
     @Override
     public void onModuleLoaded(XposedModuleInterface.ModuleLoadedParam param) {
@@ -51,11 +53,67 @@ public final class ModuleEntry extends XposedModule {
         } catch (Throwable t) {
             log(Log.ERROR, TAG, "free-window install failed", t);
         }
+        try {
+            installSlideUpIconMark(param.getClassLoader());
+        } catch (Throwable t) {
+            log(Log.ERROR, TAG, "slideUp icon mark install failed", t);
+        }
+    }
+
+    /**
+     * 上滑关闭自由小窗：把 taskId 标记成「上滑关闭」。
+     *
+     * <p>system_server 读不到模块 app 的开关（SELinux 拦 app 私有目录），所以这里无条件打标记，
+     * 「要不要画图标页」交给 Launcher 侧判断——它读 provider / xprefs 更可靠。</p>
+     */
+    private void installSlideUpIconMark(ClassLoader cl) {
+        Class<?> cls = io.github.halcyon2026928.livelyos.fw.XposedHelpers.findClassIfExists(
+                "com.android.server.wm.FlexiblePointerHandler", cl);
+        if (cls == null) {
+            log(Log.WARN, TAG, "FlexiblePointerHandler not found, icon mark skipped");
+            return;
+        }
+        java.util.Set<Method> hooked = io.github.halcyon2026928.livelyos.fw.XposedBridge.hookAllMethods(
+                cls, "slideUpAndExitMini",
+                new io.github.halcyon2026928.livelyos.fw.XC_MethodHook() {
+                    @Override
+                    protected void beforeHookedMethod(MethodHookParam param) {
+                        try {
+                            Object task = io.github.halcyon2026928.livelyos.fw.XposedHelpers
+                                    .getObjectField(param.thisObject, "mTask");
+                            if (task == null) return;
+                            int taskId = io.github.halcyon2026928.livelyos.fw.XposedHelpers
+                                    .getIntField(task, "mTaskId");
+                            io.github.halcyon2026928.livelyos.card.IconTaskMarks.mark(taskId);
+                        } catch (Throwable t) {
+                            log(Log.WARN, TAG, "slideUp mark failed: " + t);
+                        }
+                    }
+                });
+        log(Log.INFO, TAG, "slideUp icon mark hooked: " + hooked.size());
     }
 
     @Override
     public void onPackageLoaded(XposedModuleInterface.PackageLoadedParam param) {
-        if (!SYSTEMUI.equals(param.getPackageName())) {
+        String pkg = param.getPackageName();
+        // 桌面进程：最近任务卡片的封面铺满 / 自定义卡片图（堆叠后台）。
+        if (LAUNCHER.equals(pkg)) {
+            synchronized (this) {
+                if (mLauncherHooksInstalled) return;
+                mLauncherHooksInstalled = true;
+            }
+            try {
+                log(Log.INFO, TAG, "Launcher package loaded, installing card hooks");
+                ClassLoader cl = param.getDefaultClassLoader();
+                io.github.halcyon2026928.livelyos.fw.XposedBridge.attach(this, cl);
+                new io.github.halcyon2026928.livelyos.card.CardCoverHook().install(cl);
+                log(Log.INFO, TAG, "Launcher card hooks installed");
+            } catch (Throwable t) {
+                log(Log.ERROR, TAG, "launcher hook installation failed", t);
+            }
+            return;
+        }
+        if (!SYSTEMUI.equals(pkg)) {
             return;
         }
         synchronized (this) {

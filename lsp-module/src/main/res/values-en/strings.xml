@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LivelyOS</string>
+    <string name="xposed_description">LivelyOS · realmeUI Lively Window SystemUI hooks</string>
+    <string name="module_desc">Hide the bottom gesture bar / top three-dot menu of freeform windows, each with its own switch</string>
+
+    <string name="settings_title">LivelyOS Settings</string>
+
+    <!-- 功能页抬头 -->
+    <string name="features_eyebrow" translatable="false">Features</string>
+    <string name="features_title">Features</string>
+
+    <string name="hide_bottom_bar_title">Hide the window gesture bar</string>
+    <string name="hide_bottom_bar_desc">Hide the white gesture bar at the bottom of freeform windows</string>
+
+    <string name="hide_three_dot_title">Hide the three-dot menu</string>
+    <string name="hide_three_dot_desc">Remove the top three-dot button (visual, tap and touch pass-through)</string>
+
+    <string name="group_free_window">Freeform window</string>
+    <string name="group_free_window_desc">Better looks, better usability</string>
+    <string name="group_lively_window">Lively window</string>
+    <string name="group_lively_window_desc">Stronger background, fewer limits</string>
+
+    <string name="first_drag_dock_title">First drag opens the Lively window</string>
+    <string name="lively_unlock_count_title">Remove the background app count limit</string>
+    <string name="lively_hours_title">Remove the background run time limit</string>
+    <string name="lively_hours">%1$d h</string>
+    <string name="lively_unlimited">No limit</string>
+    <string name="clear_kill_process_title">Clear also kills the app process</string>
+
+    <string name="group_task_card">Stacked recents</string>
+    <string name="group_task_card_desc">Improve the recents card display</string>
+    <string name="item_cover_full">Turn off the full-bleed recents card</string>
+    <string name="item_app_customize">Per-app customization</string>
+
+    <string name="ac_title">Per-app customization</string>
+    <string name="ac_subtitle">Pick an app and choose the image shown on its recents card after a swipe-up close</string>
+    <string name="ac_display_label">Display for apps without a custom image</string>
+    <string name="ac_display_desc">Apps with their own image always show it; choose “Official” to restore the system look, images are kept</string>
+    <string name="mode_cover">Crop</string>
+    <string name="mode_official">Official</string>
+    <string name="mode_splash">Splash</string>
+    <string name="ac_search_hint">Search app name or package</string>
+    <string name="ac_filter_all">All apps</string>
+    <string name="ac_filter_custom">Customized</string>
+    <string name="ac_loading">Loading app list…</string>
+    <string name="ac_empty_custom">No app customized yet</string>
+    <string name="ac_empty_user">No matching user app\nTap ⋮ at the top right to show system apps</string>
+    <string name="ac_empty_any">No matching app</string>
+    <string name="ac_no_picker">No image picker available</string>
+    <string name="ac_saving">Saving…</string>
+    <string name="ac_saved">Saved, takes effect on the home screen</string>
+    <string name="ac_save_failed">Save failed, try another image</string>
+    <string name="ac_cleared">Cleared</string>
+    <string name="ac_system_tag"> · System app</string>
+    <string name="ac_customized">Customized</string>
+    <string name="ac_clear">Clear</string>
+    <string name="ac_pick">Pick image</string>
+    <string name="ac_show_system">Show system apps</string>
+    <string name="ac_sort">Sort</string>
+    <string name="sort_by_name">By name</string>
+    <string name="sort_by_time">By install time</string>
+    <string name="sort_by_pkg">By package</string>
+    <string name="sort_value_name">Name</string>
+    <string name="sort_value_time">Install time</string>
+    <string name="sort_value_pkg">Package</string>
+
+    <string name="donate_title">Support the developer</string>
+    <string name="donate_action">Donate</string>
+    <string name="donate_dialog_title">Support LivelyOS</string>
+    <string name="donate_dialog_msg">If LivelyOS made your multitasking a little smoother, feel free to buy the author a coffee.\n\nEvery donation turns into fuel for the next round — the gesture bar, the three-dot menu, keep-alive and all those details were polished bit by bit, and your support buys more time for that work.\n\nDonations are fully voluntary. Every feature stays free.</string>
+    <string name="donate_dialog_close">Close</string>
+    <string name="donate_qr_desc">Scan with WeChat / Alipay; Alipay also gives a red packet (tap the image to zoom)</string>
+
+    <string name="theme_to_dark">Dark</string>
+    <string name="theme_to_light">Light</string>
+
+    <!-- 底部导航 -->
+    <string name="nav_home">Home</string>
+    <string name="nav_features">Features</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- 首页 -->
+    <string name="home_eyebrow">LivelyOS</string>
+    <string name="home_title">LivelyOS</string>
+    <string name="home_tagline">A livelier system\nA freer experience</string>
+    <string name="home_status_running">Module running</string>
+    <string name="home_status_desc">KernelSU active · LSPosed injected</string>
+    <string name="home_section_mount">Mount check</string>
+    <string name="home_mount_mounted">Mounted</string>
+    <string name="home_mount_synced">Synced</string>
+    <string name="home_section_log">Export logs</string>
+    <string name="home_log_desc">Export LSPosed and system logs for troubleshooting</string>
+    <string name="home_log_action">Export</string>
+    <string name="home_version_placeholder">v5.0.3</string>
+    <string name="home_mount_apk">Module APK</string>
+    <string name="mount_summary_checking">Checking…</string>
+    <string name="mount_summary_ok">All good</string>
+    <string name="mount_summary_error">%1$d issue(s)</string>
+    <string name="mount_summary_unknown">Unknown</string>
+    <string name="mount_detail_title">Mount check details</string>
+    <string name="log_exporting">Exporting logs…</string>
+    <string name="log_export_done">Logs exported</string>
+    <string name="log_export_failed">Export failed: %1$s</string>
+
+    <!-- 设置页 -->
+    <string name="settings_eyebrow">Settings</string>
+    <string name="settings_page_title">Settings</string>
+    <string name="set_theme">Theme</string>
+    <string name="set_language">Language</string>
+    <string name="set_about">About</string>
+    <string name="theme_follow_system">Follow system</string>
+    <string name="set_restart_tip">Takes effect on the home screen after a reboot</string>
+    <string name="lang_zh">简体中文</string>
+    <string name="lang_en">English</string>
+    <string name="about_version">Version %1$s</string>
+    <string name="about_ok">OK</string>
+    <string name="donate_desc">If this module helps you, feel free to buy the author a coffee</string>
+    <string name="toast_not_ready">Not available yet</string>
+    <!-- 设置页重排：分组标题、快捷方块、工具列表 -->
+    <string name="settings_group_appearance">Appearance</string>
+    <string name="settings_group_about">About module</string>
+    <string name="set_update_check">Check updates</string>
+    <string name="set_feedback">Feedback</string>
+    <string name="feedback_coolapk">Coolapk</string>
+    <string name="feedback_qq">QQ group</string>
+    <string name="feedback_github">GitHub Issues</string>
+    <string name="set_clear_cache">Clear cache</string>
+    <string name="set_github">Source</string>
+    <string name="set_help">Help</string>
+    <string name="set_module_desc">More freedom for freeform windows\nThanks for using it!</string>
+    <string name="cache_calculating">Calculating</string>
+    <string name="cache_empty">0 B</string>
+    <string name="cache_cleared">Cleared %1$s</string>
+    <string name="help_dialog_title">Help</string>
+    <string name="help_dialog_msg">Freeform window\n· Hide the window gesture bar: removes the white bar at the bottom of freeform windows. Swipe-up to close still works.\n· Hide the three-dot menu: removes the top three-dot button, including its visuals, taps and touch pass-through, leaving no dead zone. \n\nLively window\n· First drag opens the Lively window: the first time an app is dragged out of the small window it goes straight into the Lively window. \n· Remove the background app count limit: keeps more apps alive in the Lively window instead of dropping them by count.\n· Remove the background run time limit: tap the time row and pick 1 / 2 / 5 / 10 / 24 hours or no limit. No limit keeps it until you clean it up.\n· Clear also kills the app process: clear now closes the window and ends the app process too, so it does not keep draining battery in the background.\n\nStacked recents\n· Turn off the full-bleed recents card: cards go back to the system ratio instead of being cropped full screen. Per-app customization turns grey when this is off.\n· Per-app customization: pick an app and choose the image its recents card shows, from Crop or Splash. Choose Official to restore the system look for all apps; your images are kept.\n\nNotes\n· Switch changes on the Features page apply immediately, no reboot needed.\n· After updating the module, confirm it is enabled in LSPosed Manager and reboot the device yourself.</string>
+</resources>

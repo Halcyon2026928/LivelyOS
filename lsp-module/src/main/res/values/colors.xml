@@ -2,6 +2,12 @@
 <resources>
     <color name="ic_launcher_background">#EAEAE8</color>
 
+    <!-- 蓝色主色：新首页 / 设置页统一使用 -->
+    <color name="blue_accent">#2F6BE8</color>
+    <color name="blue_accent_soft">#E8EFFF</color>
+    <color name="blue_accent_soft_dark">#17233F</color>
+    <color name="blue_on_accent">#FFFFFF</color>
+
     <!-- 潮流深色主题配色 -->
     <color name="bg_start">#0B1020</color>
     <color name="bg_mid">#191342</color>
@@ -23,4 +29,8 @@
     <color name="light_text_primary">#0F172A</color>
     <color name="light_text_secondary">#64748B</color>
     <color name="light_text_hint">#94A3B8</color>
+
+    <!-- 扁平底栏底色 -->
+    <color name="nav_flat_dark">#151A2B</color>
+    <color name="nav_flat_light">#FFFFFF</color>
 </resources>

@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/bottom_nav"
+    android:layout_width="match_parent"
+    android:layout_height="49dp"
+    android:background="?attr/fwNavBackground"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="8dp"
+    android:paddingEnd="8dp">
+
+    <!-- 首页 -->
+    <LinearLayout
+        android:id="@+id/nav_home"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center"
+        android:orientation="vertical">
+
+        <ImageView
+            android:id="@+id/iv_nav_home"
+            android:layout_width="21dp"
+            android:layout_height="21dp"
+            android:contentDescription="@string/nav_home"
+            android:src="@drawable/ic_nav_home" />
+
+        <TextView
+            android:id="@+id/tv_nav_home"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:text="@string/nav_home"
+            android:textSize="10sp" />
+
+        <View
+            android:id="@+id/dot_nav_home"
+            android:layout_width="4dp"
+            android:layout_height="4dp"
+            android:layout_marginTop="3dp"
+            android:background="@drawable/bg_dot_accent" />
+    </LinearLayout>
+
+    <!-- 功能 -->
+    <LinearLayout
+        android:id="@+id/nav_features"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center"
+        android:orientation="vertical">
+
+        <ImageView
+            android:id="@+id/iv_nav_features"
+            android:layout_width="21dp"
+            android:layout_height="21dp"
+            android:contentDescription="@string/nav_features"
+            android:src="@drawable/ic_nav_features" />
+
+        <TextView
+            android:id="@+id/tv_nav_features"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:text="@string/nav_features"
+            android:textSize="10sp" />
+
+        <View
+            android:id="@+id/dot_nav_features"
+            android:layout_width="4dp"
+            android:layout_height="4dp"
+            android:layout_marginTop="3dp"
+            android:background="@drawable/bg_dot_accent" />
+    </LinearLayout>
+
+    <!-- 设置 -->
+    <LinearLayout
+        android:id="@+id/nav_settings"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center"
+        android:orientation="vertical">
+
+        <ImageView
+            android:id="@+id/iv_nav_settings"
+            android:layout_width="21dp"
+            android:layout_height="21dp"
+            android:contentDescription="@string/nav_settings"
+            android:src="@drawable/ic_nav_settings" />
+
+        <TextView
+            android:id="@+id/tv_nav_settings"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:text="@string/nav_settings"
+            android:textSize="10sp" />
+
+        <View
+            android:id="@+id/dot_nav_settings"
+            android:layout_width="4dp"
+            android:layout_height="4dp"
+            android:layout_marginTop="3dp"
+            android:background="@drawable/bg_dot_accent" />
+    </LinearLayout>
+</LinearLayout>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 功能页捐赠卡已移除，保留 id 供 SettingsActivity 的兼容分支查询 -->
+    <item name="card_donate" type="id" />
+</resources>

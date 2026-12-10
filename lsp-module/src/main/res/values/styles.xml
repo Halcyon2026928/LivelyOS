@@ -12,6 +12,11 @@
         <item name="fwTextSecondary">@color/text_secondary</item>
         <item name="fwTextHint">@color/text_hint</item>
         <item name="fwThemeChipBackground">@drawable/bg_theme_chip</item>
+        <item name="fwAccent">@color/blue_accent</item>
+        <item name="fwNavBackground">@color/nav_flat_dark</item>
+        <item name="fwCircleBackground">@drawable/bg_circle</item>
+        <item name="fwDivider">@color/card_stroke</item>
+        <item name="fwAccentSoft">@color/blue_accent_soft_dark</item>
     </style>
 
     <style name="LightTheme" parent="android:style/Theme.Material.Light.NoActionBar">
@@ -26,5 +31,10 @@
         <item name="fwTextSecondary">@color/light_text_secondary</item>
         <item name="fwTextHint">@color/light_text_hint</item>
         <item name="fwThemeChipBackground">@drawable/bg_theme_chip_light</item>
+        <item name="fwAccent">@color/blue_accent</item>
+        <item name="fwNavBackground">@color/nav_flat_light</item>
+        <item name="fwCircleBackground">@drawable/bg_circle_light</item>
+        <item name="fwDivider">@color/light_card_stroke</item>
+        <item name="fwAccentSoft">@color/blue_accent_soft</item>
     </style>
 </resources>

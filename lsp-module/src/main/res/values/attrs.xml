@@ -8,4 +8,14 @@
     <attr name="fwTextSecondary" format="reference" />
     <attr name="fwTextHint" format="reference" />
     <attr name="fwThemeChipBackground" format="reference" />
+    <!-- 底栏扁平底色：深色/浅色两套主题各一个纯色 -->
+    <attr name="fwNavBackground" format="reference" />
+    <!-- 正圆底色：首页右上角风车按钮 -->
+    <attr name="fwCircleBackground" format="reference" />
+    <!-- 卡片内分组分隔线 -->
+    <attr name="fwDivider" format="reference" />
+    <!-- 蓝色主色：图标着色、选中态、强调文字 -->
+    <attr name="fwAccent" format="reference" />
+    <!-- 主色的浅底：提示卡背景 -->
+    <attr name="fwAccentSoft" format="reference" />
 </resources>

@@ -6,6 +6,10 @@
 
     <string name="settings_title">灵动小窗OS 设置</string>
 
+    <!-- 功能页抬头 -->
+    <string name="features_eyebrow" translatable="false">Features</string>
+    <string name="features_title">功能</string>
+
     <string name="hide_bottom_bar_title">隐藏窗口小白条</string>
     <string name="hide_bottom_bar_desc">隐藏自由小窗底部的白色手势横条</string>
 
@@ -13,7 +17,9 @@
     <string name="hide_three_dot_desc">移除顶部三点按钮（视觉、点击、触摸穿透）</string>
 
     <string name="group_free_window">自由小窗</string>
+    <string name="group_free_window_desc">美化体验，提升可用性</string>
     <string name="group_lively_window">灵动窗口</string>
+    <string name="group_lively_window_desc">增强后台，突破限制</string>
 
     <string name="first_drag_dock_title">首次拖动直达灵动窗口</string>
     <string name="lively_unlock_count_title">解除后台运行数量限制</string>
@@ -21,6 +27,43 @@
     <string name="lively_hours">%1$d 小时</string>
     <string name="lively_unlimited">不限</string>
     <string name="clear_kill_process_title">清除改为清除应用进程</string>
+
+    <string name="group_task_card">堆叠后台</string>
+    <string name="group_task_card_desc">优化后台卡片显示</string>
+    <string name="item_cover_full">关闭自由小窗后台卡片铺满</string>
+    <string name="item_app_customize">应用自定义</string>
+
+    <string name="ac_title">应用自定义</string>
+    <string name="ac_subtitle">选一个应用，为它指定上滑关闭后最近任务卡片显示的图片</string>
+    <string name="ac_display_label">未自定义的应用显示</string>
+    <string name="ac_display_desc">已单独设图的应用始终显示自己的图；选「官方」则全部恢复系统原样，图片保留</string>
+    <string name="mode_cover">裁剪页</string>
+    <string name="mode_official">官方</string>
+    <string name="mode_splash">启动页</string>
+    <string name="ac_search_hint">搜索应用名或包名</string>
+    <string name="ac_filter_all">全部应用</string>
+    <string name="ac_filter_custom">已自定义</string>
+    <string name="ac_loading">正在读取应用列表…</string>
+    <string name="ac_empty_custom">还没有自定义过任何应用</string>
+    <string name="ac_empty_user">没有匹配的用户应用\n右上角 ⋮ 可打开「显示系统应用」</string>
+    <string name="ac_empty_any">没有匹配的应用</string>
+    <string name="ac_no_picker">没有可用的图片选择器</string>
+    <string name="ac_saving">正在保存…</string>
+    <string name="ac_saved">已设置，回到桌面即生效</string>
+    <string name="ac_save_failed">保存失败，换张图再试</string>
+    <string name="ac_cleared">已清除</string>
+    <string name="ac_system_tag"> · 系统应用</string>
+    <string name="ac_customized">已自定义</string>
+    <string name="ac_clear">清除</string>
+    <string name="ac_pick">选图</string>
+    <string name="ac_show_system">显示系统应用</string>
+    <string name="ac_sort">排序</string>
+    <string name="sort_by_name">按名称</string>
+    <string name="sort_by_time">按安装时间</string>
+    <string name="sort_by_pkg">按包名</string>
+    <string name="sort_value_name">名称</string>
+    <string name="sort_value_time">安装时间</string>
+    <string name="sort_value_pkg">包名</string>
 
     <string name="donate_title">支持开发者</string>
     <string name="donate_action">捐赠</string>
@@ -31,4 +74,64 @@
 
     <string name="theme_to_dark">深色</string>
     <string name="theme_to_light">浅色</string>
+
+    <!-- 底部导航 -->
+    <string name="nav_home">首页</string>
+    <string name="nav_features">功能</string>
+    <string name="nav_settings">设置</string>
+
+    <!-- 首页 -->
+    <string name="home_eyebrow">LivelyOS</string>
+    <string name="home_title">灵动小窗OS</string>
+    <string name="home_tagline">让系统更灵动\n让使用更自由</string>
+    <string name="home_status_running">模块运行中</string>
+    <string name="home_status_desc">KernelSU 已激活 · LSPosed 已注入</string>
+    <string name="home_section_mount">文件挂载检测</string>
+    <string name="home_mount_mounted">已挂载</string>
+    <string name="home_mount_synced">已同步</string>
+    <string name="home_section_log">日志导出</string>
+    <string name="home_log_desc">导出 LSPosed 与系统日志，便于排查问题</string>
+    <string name="home_log_action">导出日志</string>
+    <string name="home_version_placeholder">v5.0.3</string>
+    <string name="home_mount_apk">模块 APK</string>
+    <string name="mount_summary_checking">检测中…</string>
+    <string name="mount_summary_ok">全部正常</string>
+    <string name="mount_summary_error">%1$d 项异常</string>
+    <string name="mount_summary_unknown">状态未知</string>
+    <string name="mount_detail_title">挂载检测详情</string>
+    <string name="log_exporting">正在导出日志…</string>
+    <string name="log_export_done">日志已导出</string>
+    <string name="log_export_failed">导出失败：%1$s</string>
+
+    <!-- 设置页 -->
+    <string name="settings_eyebrow">Settings</string>
+    <string name="settings_page_title">设置</string>
+    <string name="set_theme">主题</string>
+    <string name="set_language">语言</string>
+    <string name="set_about">关于</string>
+    <string name="theme_follow_system">跟随系统</string>
+    <string name="set_restart_tip">重启后在桌面生效</string>
+    <string name="lang_zh">简体中文</string>
+    <string name="lang_en">English</string>
+    <string name="about_version">版本 %1$s</string>
+    <string name="about_ok">好</string>
+    <string name="donate_desc">如果这个模块帮到了你，欢迎请作者喝一杯咖啡</string>
+    <string name="toast_not_ready">功能开发中</string>
+    <!-- 设置页重排：分组标题、快捷方块、工具列表 -->
+    <string name="settings_group_appearance">外观调整</string>
+    <string name="settings_group_about">关于模块</string>
+    <string name="set_update_check">检查更新</string>
+    <string name="set_feedback">反馈建议</string>
+    <string name="feedback_coolapk">酷安</string>
+    <string name="feedback_qq">QQ 群</string>
+    <string name="feedback_github">GitHub Issues</string>
+    <string name="set_clear_cache">清除缓存</string>
+    <string name="set_github">开源</string>
+    <string name="set_help">帮助</string>
+    <string name="set_module_desc">让自由小窗更自由\n感谢你的支持与使用！</string>
+    <string name="cache_calculating">计算中</string>
+    <string name="cache_empty">0 B</string>
+    <string name="cache_cleared">已清除 %1$s</string>
+    <string name="help_dialog_title">帮助</string>
+    <string name="help_dialog_msg">自由小窗\n· 隐藏窗口小白条：去掉自由小窗底部那条白色手势横条。横条藏起来后，手势上滑关闭照样能用。\n· 隐藏三点菜单栏：移除窗口顶部三点按钮。视觉、点击、触摸穿透一起处理，不会留一块摸不到的空白。\n\n灵动窗口\n· 首次拖动直达灵动窗口：把应用第一次从小窗拖出来时，直接进灵动窗口，不用再多拖一次。\n· 解除后台运行数量限制：让更多应用同时留在灵动窗口里，不被系统按数量挤掉。\n· 解除后台运行时间限制：点时间那一行，在弹出框里选 1 / 2 / 5 / 10 / 24 小时或不限。选「不限」则一直保留，直到手动清理。\n· 清除改为清除应用进程：点窗口上的清除，除了收起窗口，还会把应用进程一起结束，避免它在后台偷偷继续耗电。\n\n堆叠后台\n· 关闭自由小窗后台卡片铺满：关闭后，后台卡片恢复系统原来的比例，不再被裁成满屏图。关掉后「应用自定义」会一起变灰。\n· 应用自定义：进入后为单个应用指定后台卡片要显示的图片，可选「裁剪页 / 启动页」；选「官方」则让全部应用恢复系统原样，已选的图会保留不删。\n\n几点说明\n· 功能页开关改动即时生效，不需要重启设备。\n· 模块更新后，请在 LSPosed 管理器里确认已启用，然后自行重启设备。</string>
 </resources>

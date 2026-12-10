@@ -11,12 +11,14 @@ import android.content.res.Configuration;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
 import android.widget.CompoundButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.PopupWindow;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.Switch;
@@ -44,10 +46,22 @@ public class SettingsActivity extends Activity {
     /** 清除改为清除应用进程（官方清除只把任务退到后台冻结，开启后直接把卡片应用的进程杀掉）。 */
     public static final String KEY_CLEAR_KILL_PROCESS = "clear_kill_process";
 
-    /** 后台运行时长档位：1/2/4/8/12 小时 + 不限，默认 1 小时即官方原逻辑。 */
-    private static final int[] HOUR_STEPS = {1, 2, 4, 8, 12, 0};
+    /** 后台卡片封面铺满：自由小窗快照在最近任务卡片里按 cover 铺满，消除上下黑边。 */
+    public static final String KEY_CARD_COVER = io.github.halcyon2026928.livelyos.card.CardCoverHook.KEY_CARD_COVER;
+    /** 上滑关闭后卡片显示方式：0 裁剪页 / 1 启动页 / 2 官方（与 CardCoverHook 同一份 key）。 */
+    public static final String KEY_DISPLAY_MODE = io.github.halcyon2026928.livelyos.card.CardCoverHook.KEY_DISPLAY_MODE;
+    /** 旧版布尔字段，只为兼容历史数据与 system_server 侧日志。 */
+    public static final String KEY_ICON_PAGE = "slide_up_icon_page";
+    public static final int MODE_COVER = io.github.halcyon2026928.livelyos.card.CardCoverHook.MODE_COVER;
+    public static final int MODE_SPLASH = io.github.halcyon2026928.livelyos.card.CardCoverHook.MODE_SPLASH;
+    public static final int MODE_OFFICIAL = io.github.halcyon2026928.livelyos.card.CardCoverHook.MODE_OFFICIAL;
+
+    /** 后台运行时长档位：1/2/5/10/24 小时 + 不限，默认 1 小时即官方原逻辑。 */
+    private static final int[] HOUR_STEPS = {1, 2, 5, 10, 24, 0};
 
     private static final String UI_PREFS = "ui_prefs";
+    /** 导出日志：系统“创建文档”的请求码。 */
+    private static final int REQ_EXPORT_LOG = 0x51;
     public static final String KEY_THEME_MODE = "theme_mode";
     public static final int THEME_FOLLOW_SYSTEM = 0;
     public static final int THEME_LIGHT = 1;
@@ -60,11 +74,18 @@ public class SettingsActivity extends Activity {
     private Switch firstDragSwitch;
     private Switch livelyCountSwitch;
     private Switch clearKillSwitch;
+    private Switch cardCoverSwitch;
     private SeekBar livelySeek;
     private TextView livelyValue;
     private boolean syncing = false;
     /** 主题切换后要显示的提示文字：recreate 会重建页面，所以先存下来，在 onCreate 末尾再显示。 */
     private static String sPendingTip;
+
+    @Override
+    protected void attachBaseContext(Context base) {
+        // 语言在创建视图前生效：把 Context 的 Locale 换成当前档位，@string 才能按语言解析。
+        super.attachBaseContext(LocaleHelper.wrap(base));
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -80,42 +101,28 @@ public class SettingsActivity extends Activity {
         setTheme(light ? R.style.LightTheme : R.style.AppTheme);
         setContentView(R.layout.activity_settings);
         applyImmersiveStatusBar(light);
+        setupPages();
+    }
 
-        View btnTheme = findViewById(R.id.btnTheme);
-        ImageView ivThemeIcon = findViewById(R.id.ivThemeIcon);
-        ivThemeIcon.setImageResource(iconOf(themeMode));
-        btnTheme.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                int next = nextThemeMode(themeMode);
-                getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE)
-                        .edit().putInt(KEY_THEME_MODE, next).commit();
-                ModulePrefs.get(SettingsActivity.this)
-                        .edit().putInt(KEY_THEME_MODE, next).commit();
-                ModulePrefs.makePrefsReadable(SettingsActivity.this);
-                pushSettings(SettingsActivity.this);
-                try {
-                    getContentResolver().notifyChange(ConfigProvider.CONFIG_URI, null);
-                } catch (Throwable ignored) {
-                }
-                sPendingTip = labelOf(next);
-                recreate();
-            }
-        });
+    @Override
+    protected void onStart() {
+        super.onStart();
+        // 三个页面是 Fragment，它们的视图要等 Activity 进入 CREATED/STARTED 才建立；
+        // 所以控件绑定和状态回填统一放到 onStart 做一次，onCreate 里查不到子页控件。
+        if (uiBound) return;
+        uiBound = true;
+        bindUi();
+    }
 
+    private void bindUi() {
         bottomBarSwitch = findViewById(R.id.switch_bottom_bar);
         threeDotSwitch = findViewById(R.id.switch_three_dot);
         firstDragSwitch = findViewById(R.id.switch_first_drag);
         livelyCountSwitch = findViewById(R.id.switch_lively_count);
         clearKillSwitch = findViewById(R.id.switch_clear_kill);
+        cardCoverSwitch = findViewById(R.id.switch_card_cover);
         livelySeek = findViewById(R.id.seek_lively_hours);
         livelyValue = findViewById(R.id.tv_lively_value);
-
-        // 分组折叠：默认收起，之后按上次记住的状态显示。
-        setupGroup(R.id.header_free_window, R.id.items_free_window,
-                R.id.arrow_free_window, "group_free_window_expanded");
-        setupGroup(R.id.header_lively_window, R.id.items_lively_window,
-                R.id.arrow_lively_window, "group_lively_window_expanded");
 
         syncFromPrefs();
 
@@ -155,6 +162,20 @@ public class SettingsActivity extends Activity {
             }
         });
 
+        if (cardCoverSwitch != null) {
+            cardCoverSwitch.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+                @Override
+                public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                    if (syncing) return;
+                    writePref(KEY_CARD_COVER, isChecked);
+                    applyAppCustomizeEnabled(isChecked);
+                }
+            });
+        }
+        setupAppCustomize();
+        setupTabs();
+        setupSettingsPage(resolveThemeMode());
+
         if (livelySeek != null) {
             livelySeek.setMax(HOUR_STEPS.length - 1);
             livelySeek.setProgressTintList(ColorStateList.valueOf(getColor(R.color.accent_1)));
@@ -178,6 +199,8 @@ public class SettingsActivity extends Activity {
             });
         }
 
+        setupLivelyStepper();
+
         showPendingTip();
 
         // 支持开发者卡：点开是收款码弹窗，图还能再点一次放大。
@@ -193,36 +216,106 @@ public class SettingsActivity extends Activity {
     }
 
     /**
-     * 一个大标题 + 它下面那组子项：点标题整行展开/收起。
-     * 箭头统一用 "›"，收起时朝右（0°），展开时转 90° 朝下。
+     * 后台时长选择：点右侧档位区域弹出圆角列表，1/2/4/8/12 小时 + 不限，
+     * 当前档位蓝色显示并在右侧打勾，选中即落盘（沿用原有档位与配置键）。
      */
-    private void setupGroup(int headerId, int itemsId, int arrowId, final String prefKey) {
-        View header = findViewById(headerId);
-        final View items = findViewById(itemsId);
-        final TextView arrow = findViewById(arrowId);
-        if (header == null || items == null || arrow == null) return;
-        final boolean[] expanded = {readGroupExpanded(prefKey)};
-        items.setVisibility(expanded[0] ? View.VISIBLE : View.GONE);
-        arrow.setRotation(expanded[0] ? 90f : 0f);
-        header.setOnClickListener(new View.OnClickListener() {
+    private void setupLivelyStepper() {
+        View stepper = findViewById(R.id.btn_lively_stepper);
+        if (stepper == null) return;
+        stepper.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                expanded[0] = !expanded[0];
-                items.setVisibility(expanded[0] ? View.VISIBLE : View.GONE);
-                arrow.animate().rotation(expanded[0] ? 90f : 0f).setDuration(160).start();
-                writeGroupExpanded(prefKey, expanded[0]);
+                showLivelyPicker(v);
             }
         });
     }
 
-    /** 分组的展开状态：只影响设置页观感，存在 UI_PREFS 里，不进模块配置通道。 */
-    private boolean readGroupExpanded(String key) {
-        return getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE).getBoolean(key, false);
-    }
+    private void showLivelyPicker(final View anchor) {
+        if (livelySeek == null) return;
+        final boolean light = isLightOf(resolveThemeMode());
+        final float density = getResources().getDisplayMetrics().density;
+        final int blue = getColor(R.color.blue_accent);
+        final int textColor = light ? 0xFF0F172A : 0xFFFFFFFF;
+        final int dividerColor = light ? 0x14000000 : 0x22FFFFFF;
 
-    private void writeGroupExpanded(String key, boolean expanded) {
-        getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE)
-                .edit().putBoolean(key, expanded).apply();
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        android.graphics.drawable.GradientDrawable bg =
+                new android.graphics.drawable.GradientDrawable();
+        bg.setColor(light ? 0xFFFFFFFF : 0xFF1B2130);
+        bg.setCornerRadius(20 * density);
+        box.setBackground(bg);
+        box.setPadding(0, (int) (6 * density), 0, (int) (6 * density));
+        box.setElevation(14 * density);
+
+        final PopupWindow popup = new PopupWindow(box,
+                (int) (170 * density), LinearLayout.LayoutParams.WRAP_CONTENT, true);
+        popup.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0x00000000));
+        popup.setOutsideTouchable(true);
+        popup.setElevation(14 * density);
+
+        final int current = livelySeek.getProgress();
+        for (int i = 0; i < HOUR_STEPS.length; i++) {
+            if (i > 0) {
+                View line = new View(this);
+                line.setBackgroundColor(dividerColor);
+                LinearLayout.LayoutParams lpLine = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, (int) density));
+                int inset = (int) (16 * density);
+                lpLine.setMargins(inset, 0, inset, 0);
+                box.addView(line, lpLine);
+            }
+            final int step = i;
+            final boolean selected = i == current;
+
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding((int) (16 * density), 0, (int) (16 * density), 0);
+            row.setClickable(true);
+
+            TextView label = new TextView(this);
+            label.setText(labelOfLively(HOUR_STEPS[i]));
+            label.setTextSize(15);
+            label.setTextColor(selected ? blue : textColor);
+            LinearLayout.LayoutParams lpLabel = new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            row.addView(label, lpLabel);
+
+            if (selected) {
+                ImageView check = new ImageView(this);
+                check.setImageResource(R.drawable.ic_check_mark);
+                check.setColorFilter(blue);
+                LinearLayout.LayoutParams lpCheck = new LinearLayout.LayoutParams(
+                        (int) (20 * density), (int) (20 * density));
+                lpCheck.setMarginStart((int) (10 * density));
+                row.addView(check, lpCheck);
+            }
+
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    livelySeek.setProgress(step);
+                    writeLivelyHours(hoursOfStep(step));
+                    popup.dismiss();
+                }
+            });
+            box.addView(row, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, (int) (50 * density)));
+        }
+
+        // 弹框贴在档位区域上方弹出：先量出内容高度，再按锚点坐标反算左上角。
+        final int widthPx = (int) (170 * density);
+        box.measure(View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        final int heightPx = box.getMeasuredHeight();
+        final int[] loc = new int[2];
+        anchor.getLocationOnScreen(loc);
+        int x = loc[0] + anchor.getWidth() - widthPx;
+        int y = loc[1] - heightPx - (int) (6 * density);
+        if (y < 0) y = loc[1] + anchor.getHeight() + (int) (6 * density);
+        if (x < 0) x = 0;
+        popup.showAtLocation(anchor, Gravity.NO_GRAVITY, x, y);
     }
 
     private void showPendingTip() {
@@ -304,27 +397,50 @@ public class SettingsActivity extends Activity {
         final View root = findViewById(R.id.root);
         if (root == null) return;
         final View scroll = findViewById(R.id.scroll);
-        final int base = (int) (20 * getResources().getDisplayMetrics().density);
+        final View navBar = findViewById(R.id.bottom_nav);
+        final int padTop = (int) (6 * getResources().getDisplayMetrics().density);
+        final int navSpace = (int) (84 * getResources().getDisplayMetrics().density);
+        final int navHeight = (int) (49 * getResources().getDisplayMetrics().density);
         View.OnApplyWindowInsetsListener listener = new View.OnApplyWindowInsetsListener() {
             @Override
             public android.view.WindowInsets onApplyWindowInsets(View v,
-                                                                   android.view.WindowInsets insets) {
+                                                                  android.view.WindowInsets insets) {
                 int top = insets.getSystemWindowInsetTop();
                 int bottom = insets.getSystemWindowInsetBottom();
                 if (top <= 0) top = statusBarHeight();
-                v.setPadding(base, base + top, base, 0);
+                if (bottom <= 0) bottom = navigationBarHeight();
+                // 底栏铺满到屏幕最底：根布局不留底部内边距，改由底栏自己吃掉导航栏高度
+                v.setPadding(0, top + padTop, 0, 0);
+                applyNavBarInset(navBar, navHeight, bottom);
                 if (scroll != null) {
-                    scroll.setPadding(0, 0, 0, bottom);
+                    scroll.setPadding(0, 0, 0, navSpace + bottom);
                 }
                 return insets;
             }
         };
         root.setOnApplyWindowInsetsListener(listener);
         root.requestApplyInsets();
-        root.setPadding(base, base + statusBarHeight(), base, 0);
+        root.setPadding(0, statusBarHeight() + padTop, 0, 0);
+        applyNavBarInset(navBar, navHeight, navigationBarHeight());
         if (scroll != null) {
-            scroll.setPadding(0, 0, 0, navigationBarHeight());
+            scroll.setPadding(0, 0, 0, navSpace + navigationBarHeight());
         }
+    }
+
+    /**
+     * 底栏高度 = 49dp + 导航栏高度，多出来的高度直接算进可绘制区域（不再做成底部内边距），
+     * 这样整条白色底栏铺到屏幕最底，图标文字在整条里上下居中，不会看起来偏上。
+     */
+    private void applyNavBarInset(View navBar, int baseHeight, int bottomInset) {
+        if (navBar == null) return;
+        int h = baseHeight + bottomInset;
+        android.view.ViewGroup.LayoutParams lp = navBar.getLayoutParams();
+        if (lp != null && lp.height != h) {
+            lp.height = h;
+            navBar.setLayoutParams(lp);
+        }
+        int padH = (int) (8 * getResources().getDisplayMetrics().density);
+        navBar.setPadding(padH, 0, padH, 0);
     }
 
     private int statusBarHeight() {
@@ -347,10 +463,14 @@ public class SettingsActivity extends Activity {
         firstDragSwitch.setChecked(readPref(KEY_FIRST_DRAG_DOCK, true));
         livelyCountSwitch.setChecked(readPref(KEY_LIVELY_UNLOCK_COUNT, true));
         clearKillSwitch.setChecked(readPref(KEY_CLEAR_KILL_PROCESS, false));
+        boolean cover = readPref(KEY_CARD_COVER, true);
+        if (cardCoverSwitch != null) cardCoverSwitch.setChecked(cover);
         int hours = readLivelyHours();
         if (livelySeek != null) livelySeek.setProgress(stepOfHours(hours));
         if (livelyValue != null) livelyValue.setText(labelOfLively(hours));
         syncing = false;
+        // setChecked 在 syncing 期间被 listener 忽略，这里的初始态要单独刷一次。
+        applyAppCustomizeEnabled(cover);
     }
 
     private int readLivelyHours() {
@@ -396,6 +516,773 @@ public class SettingsActivity extends Activity {
         return ModulePrefs.get(this).getBoolean(key, def);
     }
 
+    /** 「应用自定义」入口：进去是逐应用选图页（显示方式三选一也在那个页面里）。 */
+    private void setupAppCustomize() {
+        View row = findViewById(R.id.row_app_customize);
+        if (row == null) return;
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                try {
+                    startActivity(new Intent(SettingsActivity.this,
+                            io.github.halcyon2026928.livelyos.card.AppCustomizeActivity.class));
+                } catch (Throwable ignored) {
+                }
+            }
+        });
+    }
+
+    /**
+     * 「封面铺满」是总开关：关掉后后台卡片整张交还官方，自定义图也不再绘制，
+     * 所以「应用自定义」入口跟着变灰、不可点击。图片本身不删，重新打开开关就能继续用。
+     */
+    private void applyAppCustomizeEnabled(boolean on) {
+        View row = findViewById(R.id.row_app_customize);
+        if (row == null) return;
+        row.setEnabled(on);
+        row.setClickable(on);
+        row.setAlpha(on ? 1f : 0.35f);
+    }
+
+    /**
+     * 从 prefs 读出卡片显示方式（0 裁剪 / 1 启动页 / 2 官方）。
+     *
+     * <p>兼容旧数据：只有布尔 {@code slide_up_icon_page} 时，true 视为启动页。</p>
+     */
+    /** 当前页签：0 首页 / 1 功能 / 2 设置。 */
+    public static final int TAB_HOME = 0;
+    public static final int TAB_FEATURES = 1;
+    public static final int TAB_SETTINGS = 2;
+    private static final String KEY_LAST_TAB = "last_tab";
+    private int currentTab = TAB_HOME;
+
+    /** 三个页面各一个 Fragment，挂在 pages 容器里，靠显隐与平移做切换。 */
+    private final android.app.Fragment[] pageFragments = new android.app.Fragment[3];
+
+    /** 控件只绑定一次，避免每次回到前台重复挂监听。 */
+    private boolean uiBound;
+
+    /** 翻页容器：拖动与动画都由它统一管理浮点位置。 */
+    private io.github.halcyon2026928.livelyos.ui.SwipePagerFrame pager;
+
+
+    private void setupPages() {
+        android.app.FragmentManager fm = getFragmentManager();
+        // 切换主题会 recreate()，系统重建时会按 savedInstanceState 把上一轮的三个页恢复出来；
+        // 这里如果照样再 add 一份新的，容器里就会同时存在两套页，出现页面叠在一起。
+        // 所以恢复出来的页直接复用，只有真的不存在时才创建并添加。
+        android.app.Fragment restoredHome = fm.findFragmentByTag("page_home");
+        android.app.Fragment restoredFeatures = fm.findFragmentByTag("page_features");
+        android.app.Fragment restoredSettings = fm.findFragmentByTag("page_settings");
+        if (restoredHome != null && restoredFeatures != null && restoredSettings != null) {
+            pageFragments[TAB_HOME] = restoredHome;
+            pageFragments[TAB_FEATURES] = restoredFeatures;
+            pageFragments[TAB_SETTINGS] = restoredSettings;
+            fm.executePendingTransactions();
+            return;
+        }
+        pageFragments[TAB_HOME] = new io.github.halcyon2026928.livelyos.ui.HomePageFragment();
+        pageFragments[TAB_FEATURES] = new io.github.halcyon2026928.livelyos.ui.FeaturesPageFragment();
+        pageFragments[TAB_SETTINGS] = new io.github.halcyon2026928.livelyos.ui.SettingsPageFragment();
+        android.app.FragmentTransaction ft = fm.beginTransaction();
+        ft.add(R.id.pages, pageFragments[TAB_HOME], "page_home");
+        ft.add(R.id.pages, pageFragments[TAB_FEATURES], "page_features");
+        ft.add(R.id.pages, pageFragments[TAB_SETTINGS], "page_settings");
+
+        ft.commit();
+        // 后面 onCreate 里要 findViewById 各页控件，这里必须先把 Fragment 视图建出来。
+        fm.executePendingTransactions();
+    }
+
+    /** 底栏徽标状态：选中用主色，未选中用次要文字色。 */
+    private android.animation.ObjectAnimator infoSpin;
+
+    /** 风车当前的目标角度：每次点击 +360，转完归一化。 */
+    private float spinTarget;
+    private int colorNavOn;
+    private int colorNavOff;
+
+    private void setupTabs() {
+        colorNavOn = themeColor(R.attr.fwAccent);
+        colorNavOff = themeColor(R.attr.fwTextSecondary);
+
+        bindNav(R.id.nav_home, R.id.iv_nav_home, R.id.tv_nav_home, R.id.dot_nav_home, TAB_HOME);
+        bindNav(R.id.nav_features, R.id.iv_nav_features, R.id.tv_nav_features,
+                R.id.dot_nav_features, TAB_FEATURES);
+        bindNav(R.id.nav_settings, R.id.iv_nav_settings, R.id.tv_nav_settings,
+                R.id.dot_nav_settings, TAB_SETTINGS);
+
+        int saved = TAB_HOME;
+        try {
+            saved = getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE)
+                    .getInt(KEY_LAST_TAB, TAB_HOME);
+        } catch (Throwable ignored) {
+        }
+        if (saved < TAB_HOME || saved > TAB_SETTINGS) saved = TAB_HOME;
+        selectTab(saved);
+
+        View pages = findViewById(R.id.pages);
+        if (pages instanceof io.github.halcyon2026928.livelyos.ui.SwipePagerFrame) {
+            pager = (io.github.halcyon2026928.livelyos.ui.SwipePagerFrame) pages;
+            pager.setPagerHost(new io.github.halcyon2026928.livelyos.ui.SwipePagerFrame
+                            .PagerHost() {
+                        @Override
+                        public int getPageCount() {
+                            return pageFragments.length;
+                        }
+
+
+                        @Override
+                        public View getPageView(int index) {
+                            if (index < TAB_HOME || index > TAB_SETTINGS) return null;
+                            return pageFragments[index] == null
+                                    ? null : pageFragments[index].getView();
+                        }
+
+                        @Override
+                        public void onPageSettled(int index) {
+                            selectTab(index);
+                        }
+                    });
+            pager.setCurrentPage(saved);
+        }
+    }
+
+    /** 翻页：只改 pager 的浮点位置，动画由容器统一管理，可随时被打断改向。 */
+    private void switchTabAnimated(int target) {
+        if (target < TAB_HOME || target > TAB_SETTINGS) return;
+        paintNavSelection(target);
+        if (pager != null) {
+            pager.animateTo(target);
+        } else {
+            selectTab(target);
+        }
+    }
+
+    private void bindNav(int navId, final int iconId, final int labelId, final int dotId,
+                         final int tab) {
+        View nav = findViewById(navId);
+        if (nav == null) return;
+        nav.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                switchTabAnimated(tab);
+            }
+        });
+    }
+
+    /** 切页状态落定：只同步页码、底栏配色和上次页签，页面位置由翻页容器负责。 */
+    private void selectTab(int tab) {
+        currentTab = tab;
+        paintNavSelection(tab);
+        try {
+            getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE)
+                    .edit().putInt(KEY_LAST_TAB, tab).apply();
+        } catch (Throwable ignored) {
+        }
+    }
+    /** 底栏三格选中态：点下去就立刻刷，不等平移动画结束。 */
+    private void paintNavSelection(int tab) {
+        paintNav(R.id.iv_nav_home, R.id.tv_nav_home, R.id.dot_nav_home, tab == TAB_HOME);
+        paintNav(R.id.iv_nav_features, R.id.tv_nav_features, R.id.dot_nav_features,
+                tab == TAB_FEATURES);
+        paintNav(R.id.iv_nav_settings, R.id.tv_nav_settings, R.id.dot_nav_settings,
+                tab == TAB_SETTINGS);
+    }
+
+    private void paintNav(int iconId, int labelId, int dotId, boolean on) {
+        int color = on ? colorNavOn : colorNavOff;
+        ImageView icon = findViewById(iconId);
+        if (icon != null) icon.setColorFilter(color);
+        TextView label = findViewById(labelId);
+        if (label != null) label.setTextColor(color);
+        View dot = findViewById(dotId);
+        if (dot != null) dot.setVisibility(on ? View.VISIBLE : View.INVISIBLE);
+    }
+
+    /** 从当前主题里取一个 attr 指向的颜色。 */
+    private int themeColor(int attr) {
+        try {
+            TypedValue tv = new TypedValue();
+            if (getTheme().resolveAttribute(attr, tv, true)) {
+                if (tv.resourceId != 0) return getColor(tv.resourceId);
+                return tv.data;
+            }
+        } catch (Throwable ignored) {
+        }
+        return Color.GRAY;
+    }
+
+    /** 设置页：主题 / 语言 / 关于 / 捐赠。 */
+    private void setupSettingsPage(int themeMode) {
+        TextView themeValue = findViewById(R.id.tv_theme_value);
+        if (themeValue != null) themeValue.setText(labelOf(themeMode));
+
+        TextView langValue = findViewById(R.id.tv_language_value);
+        if (langValue != null) {
+            langValue.setText(LocaleHelper.label(this, LocaleHelper.readMode(this)));
+        }
+
+        String ver = versionName();
+        TextView v1 = findViewById(R.id.tv_home_version);
+        if (v1 != null) v1.setText("v" + ver);
+        TextView v2 = findViewById(R.id.tv_about_version);
+        if (v2 != null) v2.setText("v" + ver);
+
+        View rowTheme = findViewById(R.id.row_theme);
+        if (rowTheme != null) {
+            rowTheme.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    showThemePicker(resolveThemeMode());
+                }
+            });
+        }
+
+        View rowLang = findViewById(R.id.row_language);
+        if (rowLang != null) {
+            rowLang.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    showLanguagePicker();
+                }
+            });
+        }
+
+        View rowAbout = findViewById(R.id.row_about);
+        if (rowAbout != null) {
+            rowAbout.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    showAboutDialog();
+                }
+            });
+        }
+
+        View donateBtn = findViewById(R.id.btn_donate);
+        if (donateBtn != null) {
+            donateBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    showDonateDialog();
+                }
+            });
+        } else {
+            View donateCard = findViewById(R.id.card_donate);
+            if (donateCard != null) {
+                donateCard.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        showDonateDialog();
+                    }
+                });
+            }
+        }
+
+        // 关于模块里的三格：开源跳仓库，帮助弹说明
+        View btnGithub = findViewById(R.id.btn_github);
+        if (btnGithub != null) {
+            btnGithub.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    openUrl(GITHUB_URL);
+                }
+            });
+        }
+        View btnHelp = findViewById(R.id.btn_help);
+        if (btnHelp != null) {
+            btnHelp.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    showHelpDialog();
+                }
+            });
+        }
+
+        // 工具列表：检查更新 / 反馈建议 / 清除缓存
+        View rowUpdate = findViewById(R.id.row_update);
+        if (rowUpdate != null) {
+            rowUpdate.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    openUrl(GITHUB_URL + "/releases");
+                }
+            });
+        }
+        View rowFeedback = findViewById(R.id.row_feedback);
+        if (rowFeedback != null) {
+            rowFeedback.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    showFeedbackPicker();
+                }
+            });
+        }
+        View rowCache = findViewById(R.id.row_clear_cache);
+        if (rowCache != null) {
+            rowCache.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    clearCache();
+                }
+            });
+        }
+        TextView cacheValue = findViewById(R.id.tv_cache_value);
+        if (cacheValue != null) cacheValue.setText(formatSize(dirSize(getCacheDir())));
+        setupMountCard();
+        // 首页：导出日志 → 系统“创建文档”，用户自己选保存位置，不申请存储权限。
+        View export = findViewById(R.id.btn_export_log);
+        if (export != null) {
+            export.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    startExportLog();
+                }
+            });
+        }
+        // 右上角信息按钮：纯装饰，点了让风车转一圈，不做任何跳转
+        final View homeInfo = findViewById(R.id.btn_home_info);
+        final android.widget.ImageView infoIcon = findViewById(R.id.iv_home_info);
+        if (homeInfo != null) {
+            homeInfo.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (infoIcon == null) return;
+                    // 每次点击只累加圈数，动画不重建；停了手也把欠下的圈数匀速转完。
+                    spinTarget += 360f;
+                    if (infoSpin == null) startFanLeg(infoIcon);
+                }
+            });
+        }
+    }
+
+    /** 点“导出日志”：走系统“创建文档”，用户自己选保存位置，全程不申请存储权限。 */
+    private void startExportLog() {
+        try {
+            Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("application/zip")
+                    .putExtra(Intent.EXTRA_TITLE,
+                            io.github.halcyon2026928.livelyos.ui.LogExport.fileName());
+            startActivityForResult(intent, REQ_EXPORT_LOG);
+        } catch (Throwable t) {
+            io.github.halcyon2026928.livelyos.ui.ToastUtil.show(this,
+                    getString(R.string.log_export_failed, String.valueOf(t)));
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_EXPORT_LOG || resultCode != RESULT_OK
+                || data == null || data.getData() == null) {
+            return;
+        }
+        final android.net.Uri uri = data.getData();
+        final Context app = getApplicationContext();
+        io.github.halcyon2026928.livelyos.ui.ToastUtil.show(this, getString(R.string.log_exporting));
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String error = null;
+                try (java.io.OutputStream out = app.getContentResolver().openOutputStream(uri)) {
+                    if (out == null) throw new java.io.IOException("无法打开目标文件");
+                    io.github.halcyon2026928.livelyos.ui.LogExport.write(app, out);
+                } catch (Throwable t) {
+                    error = t.toString();
+                }
+                final String err = error;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isFinishing() || isDestroyed()) return;
+                        io.github.halcyon2026928.livelyos.ui.ToastUtil.show(SettingsActivity.this,
+                                err == null ? getString(R.string.log_export_done)
+                                        : getString(R.string.log_export_failed, err));
+                    }
+                });
+            }
+        }, "log-export").start();
+    }
+
+    /** 风车单段匀速转动：从当前角度转到 spinTarget，转完还有欠账就继续补一段。 */
+    private void startFanLeg(final android.widget.ImageView icon) {
+        float from = icon.getRotation();
+        float remaining = spinTarget - from;
+        if (remaining <= 0.5f) {
+            float norm = from % 360f;
+            icon.setRotation(norm);
+            spinTarget = norm;
+            infoSpin = null;
+            return;
+        }
+        final android.animation.ObjectAnimator anim = android.animation.ObjectAnimator
+                .ofFloat(icon, "rotation", from, spinTarget);
+        anim.setDuration(Math.max(1L, Math.round(650d * remaining / 360d)));
+        anim.setInterpolator(new android.view.animation.LinearInterpolator());
+        anim.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(android.animation.Animator a) {
+                if (a != infoSpin) return;
+                infoSpin = null;
+                if (spinTarget - icon.getRotation() > 0.5f) {
+                    startFanLeg(icon);
+                } else {
+                    float norm = icon.getRotation() % 360f;
+                    icon.setRotation(norm);
+                    spinTarget = norm;
+                }
+            }
+        });
+        infoSpin = anim;
+        anim.start();
+    }
+    private void showThemePicker(final int current) {
+        final String[] labels = new String[]{getString(R.string.theme_follow_system),
+                getString(R.string.theme_to_light), getString(R.string.theme_to_dark)};
+        AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle(R.string.set_theme)
+                .setSingleChoiceItems(labels, current, new android.content.DialogInterface
+                        .OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface dialog, int which) {
+                        dialog.dismiss();
+                        if (which != current) applyThemeMode(which);
+                    }
+                })
+                .create();
+        dlg.show();
+        roundDialogWindow(dlg, 20f);
+    }
+
+    /** 语言：简体中文 / English，选完立刻按新语言重建页面。 */
+    private void showLanguagePicker() {
+        final int current = LocaleHelper.readMode(this);
+        final String[] labels = new String[]{getString(R.string.lang_zh),
+                getString(R.string.lang_en)};
+        int checked = current == LocaleHelper.LANG_EN ? 1 : 0;
+        AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle(R.string.set_language)
+                .setSingleChoiceItems(labels, checked, new android.content.DialogInterface
+                        .OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface dialog, int which) {
+                        dialog.dismiss();
+                        int next = which == 1 ? LocaleHelper.LANG_EN : LocaleHelper.LANG_ZH;
+                        if (next != current) applyLanguageMode(next);
+                    }
+                })
+                .create();
+        dlg.show();
+        roundDialogWindow(dlg, 20f);
+    }
+
+    private void applyLanguageMode(int next) {
+        getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE)
+                .edit().putInt(LocaleHelper.KEY_LANGUAGE_MODE, next).commit();
+        recreate();
+    }
+
+    private void showAboutDialog() {
+        String msg = getString(R.string.about_version, versionName())
+                + "\n\n" + getString(R.string.home_status_desc);
+        AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle(R.string.set_about)
+                .setMessage(msg)
+                .setPositiveButton(R.string.about_ok, null)
+                .create();
+        dlg.show();
+        roundDialogWindow(dlg, 20f);
+    }
+
+    /** 开源仓库地址：检查更新、反馈建议都从它派生。 */
+    private static final String GITHUB_URL = "https://github.com/Halcyon2026928/LivelyOS";
+
+    /** 反馈渠道：酷安主页 / QQ 群 / GitHub Issues。 */
+    private static final String COOLAPK_URL = "https://www.coolapk.com/u/1521892";
+    private static final String QQ_GROUP_URL = "https://qun.qq.com/universal-share/share?ac=1&authKey=N1NvED%2BZ6ePmv%2Fz4y9Uh7pbPqTKSX8koETM%2BnKg9BGzWbZQNsVFaZX%2FghYbPT%2B6n&busi_data=eyJncm91cENvZGUiOiIyMTk2OTY5NzEiLCJ0b2tlbiI6Iloza3lYcDBsTG5VTnJGbDhCTXo2cmFtUG9iTDlmczJQMU1GOHFIblV2ZmRIc0xyYXQzV3M2cHVra3RabmVxK3MiLCJ1aW4iOiIyNDcwMDA0ODQ5In0%3D&data=2zwiEgdpI7JhoLB1PrU4BI6OmTXv6T8_3ZxeoXcwG9Sifc6JfmcoPxNosczdNqETTy3sdBHXKs44nFiRxW_s6g&svctype=4&tempid=h5_group_info";
+
+    /** 反馈建议：先弹渠道选择框，再跳对应地址。 */
+    private void showFeedbackPicker() {
+        final String[] labels = new String[]{getString(R.string.feedback_coolapk),
+                getString(R.string.feedback_qq), getString(R.string.feedback_github)};
+        final String[] urls = new String[]{COOLAPK_URL, QQ_GROUP_URL, GITHUB_URL + "/issues"};
+        AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle(R.string.set_feedback)
+                .setItems(labels, new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface dialog, int which) {
+                        dialog.dismiss();
+                        openUrl(urls[which]);
+                    }
+                })
+                .create();
+        dlg.show();
+        roundDialogWindow(dlg, 20f);
+    }
+
+    private void showHelpDialog() {
+        try {
+            float density = getResources().getDisplayMetrics().density;
+            int pad = (int) (18 * density);
+
+            LinearLayout box = new LinearLayout(this);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setPadding(pad, pad, pad, pad);
+
+            TextView msg = new TextView(this);
+            msg.setText(buildHelpText());
+            msg.setTextSize(13);
+            msg.setLineSpacing(0f, 1.35f);
+            box.addView(msg);
+
+            ScrollView sv = new ScrollView(this);
+            sv.setVerticalScrollBarEnabled(false);
+            sv.setClipToPadding(false);
+            sv.addView(box);
+
+            AlertDialog dlg = new AlertDialog.Builder(this)
+                    .setTitle(R.string.help_dialog_title)
+                    .setView(sv)
+                    .setPositiveButton(R.string.about_ok, null)
+                    .create();
+            dlg.show();
+            roundDialogWindow(dlg, 20f);
+        } catch (Throwable t) {
+            android.util.Log.w("livelyos", "showHelpDialog failed: " + t);
+        }
+    }
+
+    /**
+     * 帮助文案排版：分组标题走主色加粗并放大一点，
+     * 每条前面的功能名（「· 」到冒号之前）单独加粗，正文保持常规字重。
+     */
+    private CharSequence buildHelpText() {
+        String raw = getString(R.string.help_dialog_msg);
+        android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder();
+        int accent = themeColor(R.attr.fwAccent);
+        String[] lines = raw.split("\n", -1);
+        for (int i = 0; i < lines.length; i++) {
+            String line = lines[i];
+            int start = sb.length();
+            sb.append(line);
+            int end = sb.length();
+            if (i < lines.length - 1) sb.append('\n');
+            if (line.length() == 0) continue;
+
+            if (line.startsWith("·")) {
+                // 条目：把「· 功能名：」里的功能名加粗，冒号本身不加。
+                int colon = line.indexOf('：');
+                if (colon < 0) colon = line.indexOf(':');
+                if (colon > 2) {
+                    sb.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD),
+                            start + 2, start + colon, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                }
+            } else {
+                // 分组标题。
+                sb.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD),
+                        start, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                sb.setSpan(new android.text.style.ForegroundColorSpan(accent),
+                        start, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                sb.setSpan(new android.text.style.RelativeSizeSpan(1.12f),
+                        start, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+        }
+        return sb;
+    }
+
+    /** 弹窗统一收圆角 + 收窄到屏幕两侧留边，底色取主题 window background（深浅色都不白底白字）。 */
+    private void roundDialogWindow(AlertDialog dlg, float radiusDp) {
+        try {
+            Window w = dlg.getWindow();
+            if (w == null) return;
+            android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+            w.setLayout((int) (dm.widthPixels - 24 * dm.density * 2),
+                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+            android.graphics.drawable.GradientDrawable bg =
+                    new android.graphics.drawable.GradientDrawable();
+            bg.setColor(resolveWindowBackgroundColor());
+            bg.setCornerRadius(radiusDp * dm.density);
+            w.setBackgroundDrawable(bg);
+        } catch (Throwable ignored) {
+            // 圆角失败只是视觉退化，弹窗照样能用
+        }
+    }
+
+    private void openUrl(String url) {
+        try {
+            startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                    android.net.Uri.parse(url)));
+        } catch (Throwable t) {
+            android.util.Log.w("livelyos", "openUrl failed: " + t);
+        }
+    }
+
+    /** 文件挂载检测卡：三行状态 + 右上角汇总，点卡片看每条详情。 */
+    private void setupMountCard() {
+        View card = findViewById(R.id.card_mount);
+        if (card != null) {
+            card.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    refreshMount(true);
+                }
+            });
+        }
+        refreshMount(false);
+    }
+
+    private void refreshMount(final boolean showDetail) {
+        TextView summary = findViewById(R.id.tv_mount_summary);
+        if (summary != null) {
+            summary.setText(R.string.mount_summary_checking);
+            summary.setTextColor(themeColor(R.attr.fwTextSecondary));
+        }
+        // 点卡片进来才给 KernelSU 授权弹窗留时间，进页面自动检测只探一下
+        io.github.halcyon2026928.livelyos.ui.MountCheck.runAsync(this, showDetail,
+                new io.github.halcyon2026928.livelyos.ui.MountCheck.Callback() {
+                    @Override
+                    public void onResult(io.github.halcyon2026928.livelyos.ui.MountCheck.Result result) {
+                        if (isFinishing() || isDestroyed()) return;
+                        applyMountResult(result);
+                        if (showDetail) showMountDetail(result);
+                    }
+                });
+    }
+
+    private void applyMountResult(io.github.halcyon2026928.livelyos.ui.MountCheck.Result r) {
+        final int red = 0xFFE5484D;
+        int unknown = 0;
+        for (io.github.halcyon2026928.livelyos.ui.MountCheck.Item item : r.items) {
+            if (item.level == 1) unknown++;
+        }
+        bindMountRow(R.id.iv_mount_services, R.id.tv_mount_services, r.items.get(0), red);
+        bindMountRow(R.id.iv_mount_oplus, R.id.tv_mount_oplus, r.items.get(1), red);
+        bindMountRow(R.id.iv_mount_apk, R.id.tv_mount_apk, r.items.get(2), red);
+
+        TextView summary = findViewById(R.id.tv_mount_summary);
+        if (summary == null) return;
+        if (r.errors > 0) {
+            summary.setText(getString(R.string.mount_summary_error, r.errors));
+            summary.setTextColor(red);
+        } else if (unknown > 0) {
+            summary.setText(R.string.mount_summary_unknown);
+            summary.setTextColor(themeColor(R.attr.fwTextSecondary));
+        } else {
+            summary.setText(R.string.mount_summary_ok);
+            summary.setTextColor(themeColor(R.attr.fwAccent));
+        }
+    }
+
+    private void bindMountRow(int iconId, int textId,
+                              io.github.halcyon2026928.livelyos.ui.MountCheck.Item item, int red) {
+        int color = item.level == 2 ? red
+                : item.level == 1 ? themeColor(R.attr.fwTextSecondary)
+                : themeColor(R.attr.fwAccent);
+        TextView tv = findViewById(textId);
+        if (tv != null) {
+            tv.setText(item.state);
+            tv.setTextColor(color);
+        }
+        View icon = findViewById(iconId);
+        if (icon instanceof android.widget.ImageView) {
+            ((android.widget.ImageView) icon).setColorFilter(color);
+        }
+    }
+
+    /** 详情弹窗：每条一行状态 + 一句原因，异常项排在最上面。 */
+    private void showMountDetail(io.github.halcyon2026928.livelyos.ui.MountCheck.Result r) {
+        StringBuilder sb = new StringBuilder();
+        if (r.errors > 0) {
+            sb.append(getString(R.string.mount_summary_error, r.errors)).append("\n\n");
+        }
+        for (io.github.halcyon2026928.livelyos.ui.MountCheck.Item item : r.items) {
+            String mark = item.level == 2 ? "✕ " : item.level == 1 ? "? " : "✓ ";
+            sb.append(mark).append(item.name).append("：").append(item.state).append('\n')
+                    .append("    ").append(item.detail).append("\n\n");
+        }
+        AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle(R.string.mount_detail_title)
+                .setMessage(sb.toString().trim())
+                .setPositiveButton(R.string.about_ok, null)
+                .create();
+        dlg.show();
+        roundDialogWindow(dlg, 20f);
+    }
+
+    /** 缓存目录累加大小，取不到就当 0。 */
+    private long dirSize(java.io.File dir) {
+        if (dir == null) return 0L;
+        java.io.File[] kids = dir.listFiles();
+        if (kids == null) return dir.length();
+        long total = dir.length();
+        for (java.io.File kid : kids) {
+            total += kid.isDirectory() ? dirSize(kid) : kid.length();
+        }
+        return total;
+    }
+
+    private String formatSize(long bytes) {
+        if (bytes < 1024L) return bytes + " B";
+        double kb = bytes / 1024.0;
+        if (kb < 1024.0) return String.format(java.util.Locale.US, "%.0f KB", kb);
+        return String.format(java.util.Locale.US, "%.1f MB", kb / 1024.0);
+    }
+
+    private void clearCache() {
+        TextView value = findViewById(R.id.tv_cache_value);
+        long before = dirSize(getCacheDir());
+        deleteChildren(getCacheDir());
+        long after = dirSize(getCacheDir());
+        if (value != null) value.setText(formatSize(after));
+        io.github.halcyon2026928.livelyos.ui.ToastUtil.show(this,
+                getString(R.string.cache_cleared, formatSize(before - after)));
+    }
+
+    private void deleteChildren(java.io.File dir) {
+        if (dir == null) return;
+        java.io.File[] kids = dir.listFiles();
+        if (kids == null) return;
+        for (java.io.File kid : kids) {
+            if (kid.isDirectory()) {
+                deleteChildren(kid);
+                kid.delete();
+            } else {
+                kid.delete();
+            }
+        }
+    }
+    private String versionName() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Throwable t) {
+            return "5.0.3";
+        }
+    }
+
+    /** 主题落盘 + 通知 system_server + 重建页面，和旧圆钮按钮同一套流程。 */
+    private void applyThemeMode(int next) {
+        getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE)
+                .edit().putInt(KEY_THEME_MODE, next).commit();
+        ModulePrefs.get(this).edit().putInt(KEY_THEME_MODE, next).commit();
+        ModulePrefs.makePrefsReadable(this);
+        pushSettings(this);
+        try {
+            getContentResolver().notifyChange(ConfigProvider.CONFIG_URI, null);
+        } catch (Throwable ignored) {
+        }
+        sPendingTip = labelOf(next);
+        recreate();
+    }
+
+    public static int readDisplayMode(SharedPreferences prefs) {
+        if (prefs.contains(KEY_DISPLAY_MODE)) {
+            int m = prefs.getInt(KEY_DISPLAY_MODE, MODE_COVER);
+            if (m == MODE_SPLASH || m == MODE_OFFICIAL) return m;
+        }
+        return prefs.getBoolean(KEY_ICON_PAGE, false) ? MODE_SPLASH : MODE_COVER;
+    }
+
     private void writePref(String key, boolean value) {
         ModulePrefs.get(this).edit().putBoolean(key, value).commit();
         // commit 会重写 xml（权限回到 0600），必须马上放开成 world-readable。
@@ -420,6 +1307,11 @@ public class SettingsActivity extends Activity {
             intent.putExtra(KEY_LIVELY_HOURS, clampHours(prefs.getInt(KEY_LIVELY_HOURS, 1)));
             intent.putExtra(KEY_LIVELY_UNLOCK_COUNT, prefs.getBoolean(KEY_LIVELY_UNLOCK_COUNT, true));
             intent.putExtra(KEY_CLEAR_KILL_PROCESS, prefs.getBoolean(KEY_CLEAR_KILL_PROCESS, false));
+            intent.putExtra(KEY_CARD_COVER, prefs.getBoolean(KEY_CARD_COVER, true));
+            // 旧字段保留（system_server 侧日志与旧逻辑还认它），新字段给 Launcher 侧用。
+            int displayMode = readDisplayMode(prefs);
+            intent.putExtra(KEY_ICON_PAGE, displayMode == MODE_SPLASH);
+            intent.putExtra(KEY_DISPLAY_MODE, displayMode);
             ctx.sendBroadcast(intent);
         } catch (Throwable ignored) {
         }
@@ -542,19 +1434,8 @@ public class SettingsActivity extends Activity {
                     .create();
             dlg.show();
 
-            // 弹窗本身也收圆角，背景取主题的 window background，深浅色下都不会白底白字。
-            try {
-                Window w = dlg.getWindow();
-                if (w != null) {
-                    android.graphics.drawable.GradientDrawable bg =
-                            new android.graphics.drawable.GradientDrawable();
-                    bg.setColor(resolveWindowBackgroundColor());
-                    bg.setCornerRadius(20 * density);
-                    w.setBackgroundDrawable(bg);
-                }
-            } catch (Throwable ignored) {
-                // 圆角失败只是视觉退化，弹窗照样能用
-            }
+            // 弹窗本身也收圆角，和帮助弹窗同一套处理。
+            roundDialogWindow(dlg, 20f);
         } catch (Throwable t) {
             android.util.Log.w("livelyos", "showDonateDialog failed: " + t);
         }
