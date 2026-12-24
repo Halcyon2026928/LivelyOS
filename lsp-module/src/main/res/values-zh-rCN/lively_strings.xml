@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lively_float_close">关闭</string>
+    <string name="lively_float_not_run">取消运行</string>
+    <string name="lively_float_mute">静音</string>
+    <string name="lively_float_task_clear">清除</string>
+    <string name="lively_float_not_mute">取消静音</string>
+    <string name="flexible_task_background_running">后台运行</string>
+    <string name="lively_float_end_run">“%s”已结束后台运行</string>
+    <string name="lively_float_running">“%s”正在后台运行</string>
+    <string name="lively_float_running_battery_warning">耗电将会增加</string>
+</resources>

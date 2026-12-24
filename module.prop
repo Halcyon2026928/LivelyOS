@@ -1,7 +1,7 @@
-id=flexwin
-name=灵动窗口 (RMX3820)
-version=v5.0.5
-versionCode=505
-author=gt8p
-description=在 realme UI 7.0 自由浮窗框架上升级「灵动窗口」：挂起态 / 悬浮球 / 灵动面板 / 后台运行配额。版号 5.0.5，LSP 入口 APK 同步 5.0.5/505。本版把设置页逐项做成可用功能：①首页「文件挂载检测」读 /proc/self/mounts 判断 services.jar 与 oplus-services.jar 是否挂载，再用 su 比对生效文件与模块 payload 哈希，给出 已同步/待更新，右上角汇总异常项，点卡片看逐条原因，未授权 root 明示；②首页「日志导出」走系统「创建文档」由用户选位置，现场写 zip（概要、设置、挂载、应用日志、LSPosed、logcat、模块日志），root 命令全部带超时，未授权 root 不伪造系统日志；③主题跟随系统、中英双语、帮助/反馈/关于/捐赠弹窗统一 20dp 圆角、无图标 Toast；④灵动窗口四项开关、悬浮球最新进球即置顶、堆叠不再上下拉长等前几版改动一并保留。payload 保持 services 41FB86E7、oplus-services A44C7F47。debug=1 输出 VERBOSE 日志。
+id=flexwin_port
+name=灵动窗口移植(C17 5200)
+version=v5.0.7
+versionCode=507
+author=rmx5200-port
+description=ColorOS 17(Android 17) 上从零移植 realme UI 7.0 灵动窗口。KSU 侧注入 oplus-services.jar 的 Lively 类与 FloatHandleController/OplusZoomSettingsObserver 成员；SystemUI 显示层由 LSPosed 模块承担。TAG=FlexWin。
 debug=1

@@ -1,118 +1,65 @@
 #!/system/bin/sh
-# 灵动窗口 KSU 模块主服务：等待开机完成 -> 记录环境 -> 校验挂载 -> 常驻日志监听
-
+# 灵动窗口移植 KSU 模块 - 开机后服务阶段（含自愈复位）
 MODDIR=${0%/*}
-. "$MODDIR/common.sh"
+DATA=/data/adb/flexwin_port
+LOG=$DATA/boot.log
+LOGDIR=$DATA/logs
 
-fw_logfile_now=$(fw_logfile)
-
-# 等待开机完成（最多 180s）
-_i=0
-while [ "$(fw_uptime_boot)" != "1" ] && [ $_i -lt 180 ]; do
-    sleep 1
-    _i=$((_i + 1))
-done
-
-fw_log I "service: boot_completed after ${_i}s"
-
-# 0. 开机成功 -> 清零自愈计数，下次启动恢复正常挂载
-if [ "$(fw_uptime_boot)" = "1" ]; then
-    rm -f /data/adb/flexwin/boot_try /data/adb/flexwin/oplus_try 2>/dev/null
-    fw_log I "boot_guard: 本次开机成功，已清零尝试计数"
-fi
-
-# 0.5 随模块附带 LSPosed 入口 APK：只负责「首次装上」，装完即与模块解耦。
-#     已装时一律跳过，不再做 md5 比对、不再覆盖——LSP 之后走自己的 APK 更新，
-#     KSU 也只有刷入新模块才动它，两边独立升级互不影响。
-fw_ensure_lsp_apk() {
-    _apk="$MODDIR/payload/livelyport_rmx3820.apk"
-    _pkg=io.github.halcyon2026928.livelyos
-    _old_pkg=com.livelyport.rmx3820
-    [ -f "$_apk" ] || { fw_log W "lsp: 模块内未附带入口 APK"; return 1; }
-
-    _installed=$(pm path "$_pkg" 2>/dev/null | sed -n 's/^package://p' | head -n 1)
-    if [ -n "$_installed" ]; then
-        fw_log I "lsp: 入口 APK 已安装（$_installed），跳过不覆盖"
-        return 0
-    fi
-
-    fw_log I "lsp: 入口 APK 未安装，开始安装"
-    pm list packages 2>/dev/null | grep -q "^package:$_old_pkg$" && pm uninstall "$_old_pkg" >/dev/null 2>&1
-    _i2=0
-    while [ $_i2 -lt 60 ]; do
-        pm path android >/dev/null 2>&1 && break
-        sleep 1
-        _i2=$((_i2 + 1))
-    done
-    if pm install -r -d --user 0 "$_apk" >/dev/null 2>&1; then
-        fw_log I "lsp: 入口 APK 已安装（${_i2}s 后 pm 就绪）"
-    else
-        fw_log E "lsp: 入口 APK 安装失败，可在 LSPosed 管理器手动安装"
-        return 1
-    fi
+log() {
+  echo "$(date '+%F %T') $*" >> "$LOG"
 }
 
+mkdir -p "$LOGDIR" "$DATA"
+log "service.sh start"
+
+# 随模块附带 LSPosed 入口 APK：只负责「首次装上」，装完即与模块解耦。
+# 已装时一律跳过，不再做 md5 比对、不再覆盖——LSP 之后走自己的 APK 更新，
+# KSU 也只有刷入新模块才动它（那一步由 customize.sh 负责同步），两边独立升级互不影响。
+fw_ensure_lsp_apk() {
+  apk_lsp="$MODDIR/payload/livelyport_rmx3820.apk"
+  pkg_lsp=io.github.halcyon2026928.gt8plivelyos
+  old_pkg_lsp=com.livelyport.rmx3820
+  [ -f "$apk_lsp" ] || { log "lsp: 模块内未附带入口 APK"; return 1; }
+
+  installed_lsp=$(pm path "$pkg_lsp" 2>/dev/null | sed -n 's/^package://p' | head -n 1)
+  if [ -n "$installed_lsp" ]; then
+    log "lsp: 入口 APK 已安装（$installed_lsp），跳过不覆盖"
+    return 0
+  fi
+
+  log "lsp: 入口 APK 未安装，开始安装"
+  pm list packages 2>/dev/null | grep -q "^package:$old_pkg_lsp$" && pm uninstall "$old_pkg_lsp" >/dev/null 2>&1
+  i_lsp=0
+  while [ $i_lsp -lt 60 ]; do
+    pm path android >/dev/null 2>&1 && break
+    sleep 1
+    i_lsp=$((i_lsp + 1))
+  done
+  if pm install -r -d --user 0 "$apk_lsp" >/dev/null 2>&1; then
+    log "lsp: 入口 APK 已安装（${i_lsp}s 后 pm 就绪）"
+  else
+    log "lsp: 入口 APK 安装失败，可在 LSPosed 管理器手动安装"
+    return 1
+  fi
+}
 fw_ensure_lsp_apk
 
-# 1. 环境检测
-fw_log I "env: kernel=$(uname -r) uid=$(id -u) su=$(command -v su >/dev/null 2>&1 && echo ok || echo none)"
-fw_log I "env: modules_dir=$(ls -d /data/adb/modules 2>/dev/null) ksu_dir=$(ls -d /data/adb/ksu 2>/dev/null)"
-fw_log I "env: selinux=$(getenforce 2>/dev/null) sdk=$(getprop ro.build.version.sdk)"
+for JAR in oplus-services.jar services.jar; do
+  F=/system/framework/$JAR
+  [ -f "$F" ] && log "[$JAR] loaded size=$(stat -c %s "$F") sha256=$(sha256sum "$F" | cut -d' ' -f1)"
+done
 
-# 2. 机型校验
-if ! fw_check_device; then
-    fw_log E "service: device mismatch, disable module"
-    touch "$MODDIR/disable"
-    exit 1
-fi
-
-# 3. BOOTCLASSPATH
-fw_dump_bootclasspath
-
-# 3.5 SystemUI 补丁已废弃：重签名 apk 会丢失平台签名，READ_FRAME_BUFFER 被拒导致
-#     wmshell.main 崩溃循环。UI 入口改由 LSPosed 模块注入，这里不再碰 SystemUI。
-
-
-# 4/5. overlay + bind mount 结果
-fw_log I "service: overlay check begin (module system dir=$(ls -d "$MODDIR/system" 2>/dev/null))"
-fw_check_mount
-fw_log I "service: overlay check end"
-_mnt=$(grep -F "$MODDIR/system" /proc/mounts 2>/dev/null | head -n 3)
-[ -n "$_mnt" ] && fw_log I "service: mount entry: $_mnt"
-
-# 13. SELinux deny 开机快照
-fw_dump_avc
-
-# SystemUI 是否活着（供崩溃排查定位）
-_sui=$(pidof com.android.systemui)
-fw_log I "service: systemui_pid=${_sui:-none}"
-
-# 日志监听：main/system/crash 只收本模块与崩溃，events 收进程生死
-start_logcat() {
-    _logf=$(fw_logfile)
-    if [ "$(fw_debug)" = "1" ]; then
-        _filter="FlexWin:* FlexPanel:* FlexDock:* AndroidRuntime:E am_crash:*"
-    else
-        _filter="FlexWin:W FlexWin:E FlexPanel:W FlexPanel:E AndroidRuntime:E am_crash:*"
-    fi
-    ( logcat -v threadtime -b main,system,crash -s $_filter 2>/dev/null \
-      | while IFS= read -r _l; do printf '%s [logcat] %s\n' "$(date '+%F %T.%N' | cut -c1-23)" "$_l" >> "$_logf"; done ) &
-    ( logcat -v threadtime -b events -s am_kill am_proc_died am_crash am_anr 2>/dev/null \
-      | while IFS= read -r _l; do printf '%s [event] %s\n' "$(date '+%F %T.%N' | cut -c1-23)" "$_l" >> "$_logf"; done ) &
-    fw_log I "service: logcat listeners started -> $_logf"
-}
-
-start_logcat
-
-# 定期补抓 avc deny（每 5 分钟增量）
+# 等系统真正起来（boot_completed）再复位计数；起不来则计数保留，下次开机跳过挂载
 (
-    while true; do
-        sleep 300
-        dmesg 2>/dev/null | grep -F 'avc: denied' | tail -n 20 > /data/local/tmp/flexwin_avc_last 2>/dev/null
-        while IFS= read -r _line; do
-            printf '%s %s/W: avc: %s\n' "$(date '+%F %T.%N' | cut -c1-23)" "$TAG" "$_line" >> "$(fw_logfile)"
-        done < /data/local/tmp/flexwin_avc_last
-    done
+  i=0
+  while [ $i -lt 180 ]; do
+    if [ "$(getprop sys.boot_completed)" = "1" ]; then
+      echo 0 > "$DATA/boot_count"
+      log "SELF-HEAL: boot_completed, counter reset to 0"
+      exit 0
+    fi
+    sleep 2
+    i=$((i + 1))
+  done
+  log "SELF-HEAL: boot_completed timeout, counter kept"
 ) &
-
-fw_log I "service: done, logfile=$fw_logfile_now"

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="lively_float_handle_view_margin">55dp</dimen>
+    <dimen name="lively_float_handle_view_margin_landscape">6dp</dimen>
+    <dimen name="lively_float_handle_view_width">160dp</dimen>
+    <dimen name="lively_float_view_item_portrait_width">120dp</dimen>
+    <dimen name="lively_float_handle_view_text_size">14dp</dimen>
+    <dimen name="lively_float_handle_view_radius">12dp</dimen>
+    <dimen name="lively_float_view_item_header_height">24dp</dimen>
+    <dimen name="lively_float_handle_view_width_land">187dp</dimen>
+    <dimen name="lively_float_view_item_land_width">147dp</dimen>
+    <dimen name="lively_float_close_size">44dp</dimen>
+    <dimen name="lively_float_handle_view_icon_radius">6dp</dimen>
+</resources>

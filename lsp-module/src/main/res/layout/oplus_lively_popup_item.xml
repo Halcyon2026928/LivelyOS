@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="48dp">
+
+    <View
+        android:id="@+id/oplus_lively_space"
+        android:layout_width="110dp"
+        android:layout_height="0.33dp"
+        android:layout_alignParentTop="true"
+        android:layout_marginStart="52dp"
+        android:background="#1f000000"
+        android:visibility="invisible" />
+
+    <ImageView
+        android:id="@+id/popup_list_window_item_icon"
+        android:layout_width="24dp"
+        android:layout_height="24dp"
+        android:layout_centerVertical="true"
+        android:layout_marginStart="16dp" />
+
+    <TextView
+        android:id="@+id/popup_list_window_item_title"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_centerVertical="true"
+        android:layout_marginStart="12dp"
+        android:layout_toEndOf="@id/popup_list_window_item_icon"
+        android:fontFamily="sans-serif-regular"
+        android:textSize="16dp" />
+</RelativeLayout>

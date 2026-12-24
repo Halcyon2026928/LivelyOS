@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="lively_float_clear_text_color">#e5000000</color>
+    <color name="lively_float_view_blend_color">#cc333333</color>
+    <color name="lively_float_view_mix_color">#b3ababab</color>
+    <color name="lively_float_view_text_color">#ff000000</color>
+    <color name="lively_float_view_bg_color">#f2f3f3f3</color>
+</resources>

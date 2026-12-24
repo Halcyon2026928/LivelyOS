@@ -5,7 +5,7 @@
     android:layout_height="match_parent">
 
     <!-- 页面容器：三个 Fragment 挂在这里，可左右滑动切换 -->
-    <io.github.halcyon2026928.livelyos.ui.SwipePagerFrame
+    <io.github.halcyon2026928.gt8plivelyos.ui.SwipePagerFrame
         android:id="@+id/pages"
         android:layout_width="match_parent"
         android:layout_height="match_parent"

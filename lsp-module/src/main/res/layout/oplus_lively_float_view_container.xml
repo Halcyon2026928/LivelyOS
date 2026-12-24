@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/oplus_lively_float_view_container"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <RelativeLayout
+        android:id="@+id/oplus_lively_float_view_blur"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <com.android.internal.widget.RecyclerView
+        android:id="@+id/oplus_lively_float_recycleView"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:layout_marginBottom="76dp" />
+
+    <Button
+        android:id="@+id/lively_float_task_clear"
+        android:layout_width="128dp"
+        android:layout_height="44dp"
+        android:layout_alignParentBottom="true"
+        android:layout_centerHorizontal="true"
+        android:layout_marginBottom="16dp"
+        android:background="@drawable/lively_handle_view_clear_bg"
+        android:fontFamily="sans-serif-medium"
+        android:gravity="center"
+        android:singleLine="true"
+        android:text="@string/lively_float_task_clear"
+        android:textColor="@color/lively_float_clear_text_color"
+        android:textSize="16dp" />
+</RelativeLayout>

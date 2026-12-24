@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lively_float_close">Close</string>
+    <string name="lively_float_not_run">Stop running</string>
+    <string name="lively_float_mute">Mute</string>
+    <string name="lively_float_task_clear">Clear</string>
+    <string name="lively_float_not_mute">Unmute</string>
+    <string name="flexible_task_background_running">Run in background</string>
+    <string name="lively_float_end_run">"%s" stopped running in the background</string>
+    <string name="lively_float_running">"%s" is running in the background</string>
+    <string name="lively_float_running_battery_warning">This may increase power consumption.</string>
+</resources>

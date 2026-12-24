@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+
+    <View
+        android:id="@+id/oplus_lively_space"
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_marginTop="4dp"
+        android:layout_marginBottom="10dp"
+        android:layout_marginStart="16dp"
+        android:layout_marginEnd="16dp"
+        android:background="#14000000"
+        android:visibility="invisible" />
+
+    <LinearLayout
+        android:id="@+id/oplus_lively_item_contain"
+        android:layout_width="@dimen/lively_float_view_item_portrait_width"
+        android:layout_height="wrap_content"
+        android:layout_below="@id/oplus_lively_space"
+        android:layout_centerHorizontal="true"
+        android:orientation="vertical">
+
+        <RelativeLayout
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_gravity="center_vertical">
+
+            <FrameLayout
+                android:id="@+id/oplus_lively_app_icon_contain"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:layout_centerVertical="true">
+
+                <ImageView
+                    android:id="@+id/oplus_lively_float_app_icon"
+                    android:layout_width="@dimen/lively_float_view_item_header_height"
+                    android:layout_height="@dimen/lively_float_view_item_header_height"
+                    android:layout_gravity="center" />
+            </FrameLayout>
+
+            <TextView
+                android:id="@+id/oplus_lively_float_app_name"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:layout_marginStart="6dp"
+                android:layout_toEndOf="@id/oplus_lively_app_icon_contain"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center_vertical"
+                android:paddingEnd="30dp"
+                android:singleLine="true"
+                android:textColor="@color/lively_float_view_text_color"
+                android:textSize="@dimen/lively_float_handle_view_text_size" />
+        </RelativeLayout>
+    </LinearLayout>
+
+    <ImageView
+        android:id="@+id/oplus_lively_close"
+        android:layout_width="@dimen/lively_float_close_size"
+        android:layout_height="@dimen/lively_float_close_size"
+        android:layout_alignParentEnd="true"
+        android:layout_marginTop="24dp"
+        android:src="@drawable/oplus_lively_close"
+        android:visibility="invisible" />
+
+    <ImageView
+        android:id="@+id/oplus_lively_float_app_menu"
+        android:layout_width="@dimen/lively_float_close_size"
+        android:layout_height="@dimen/lively_float_close_size"
+        android:layout_alignParentEnd="true"
+        android:layout_below="@id/oplus_lively_space"
+        android:src="@drawable/oplus_lively_float_view_more"
+        android:visibility="invisible" />
+</RelativeLayout>

@@ -1,0 +1,16 @@
+# -*- coding: utf-8 -*-
+import zipfile, shutil, os, hashlib
+SRC = r"D:\灵动窗口_5200\out\灵动窗口移植C17_v5.0.0_双jar_自愈_后台运行展开实时画面_needRun探针_20261212.zip"
+NAME = "灵动窗口移植C17_v5.0.0_双jar_自愈_后台运行展开实时画面_donor闭包+热接口补全_20261212.zip"
+DST = os.path.join(r"D:\灵动窗口_5200\out", NAME)
+J = r"D:\灵动窗口_5200\work\out\oplus-services_thermal_20261212.jar"
+REPL = "payload/framework/oplus-services.jar"
+zin = zipfile.ZipFile(SRC)
+zout = zipfile.ZipFile(DST, "w", zipfile.ZIP_DEFLATED)
+for it in zin.infolist():
+    zout.writestr(it, open(J, 'rb').read() if it.filename == REPL else zin.read(it.filename))
+zout.close()
+print("entries", len(zipfile.ZipFile(DST).namelist()), os.path.getsize(DST),
+      hashlib.sha256(open(DST, 'rb').read()).hexdigest()[:16], zipfile.ZipFile(DST).testzip())
+shutil.copy2(DST, os.path.join(r"E:\灵动坞OS\安装包", NAME))
+print("copied")

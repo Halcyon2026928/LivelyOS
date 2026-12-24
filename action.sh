@@ -1,63 +1,37 @@
 #!/system/bin/sh
-# 灵动窗口模块 action.sh（KernelSU 模块操作按钮）
-#   sh action.sh log       -> 实时 tail -f
-#   sh action.sh export    -> 打包日志到 /sdcard/Download
-#   sh action.sh status    -> 加载状态 / 覆盖目标 / 挂载结果
-#   sh action.sh uninstall -> 安全卸载（下次开机移除）
-
+# 灵动窗口移植：状态 / 日志 / 自愈控制
 MODDIR=${0%/*}
-. "$MODDIR/common.sh"
+DATA=/data/adb/flexwin_port
 
 case "$1" in
-log)
-    _f=$(fw_logfile)
-    echo "logfile: $_f"
-    tail -n 40 -f "$_f"
+  log)
+    logcat -d -v time -s FlexWin *:E
     ;;
-export)
-    _d=$(fw_logdir)
-    _out=/sdcard/Download/flexwin_logs_$(date +%F_%H%M).tgz
-    ( cd "$_d" && tar -czf "$_out" . 2>/dev/null )
-    if [ -f "$_out" ]; then
-        echo "exported: $_out ($(stat -c %s "$_out") bytes)"
-    else
-        echo "export FAILED, logdir=$_d"
-    fi
+  boot)
+    cat "$DATA/boot.log"
     ;;
-status)
-    echo "== module =="
-    if [ -f "$MODDIR/remove" ]; then
-        echo "state: 待移除 (remove 标记存在)"
-    elif [ -f "$MODDIR/disable" ]; then
-        echo "state: 已禁用 (disable 标记存在)"
-    else
-        echo "state: 已启用"
-    fi
-    echo "debug=$(fw_debug)  logdir=$(fw_logdir)  logfile=$(fw_logfile)"
-    echo "== device =="
-    echo "device=$(getprop ro.product.device) release=$(getprop ro.build.version.release) oplusrom=$(getprop ro.build.version.oplusrom) selinux=$(getenforce 2>/dev/null)"
-    echo "systemui_pid=$(pidof com.android.systemui)"
-    echo "== targets =="
-    for t in $(fw_targets); do
-        src="$MODDIR/system$t"
-        if [ -f "$src" ]; then
-            mounted=no
-            grep -F "$t" /proc/mounts >/dev/null 2>&1 && mounted=yes
-            echo "$t  module_file=yes($(stat -c %s "$src"))  mounted=$mounted"
-        else
-            echo "$t  module_file=no"
-        fi
+  status)
+    echo "boot_count : $(cat "$DATA/boot_count" 2>/dev/null)"
+    echo "skip_mount : $(cat "$DATA/skip_mount" 2>/dev/null || echo none)"
+    for JAR in oplus-services.jar services.jar; do
+      echo "[$JAR] payload=$(stat -c %s "$MODDIR/payload/framework/$JAR" 2>/dev/null) system=$(stat -c %s /system/framework/$JAR 2>/dev/null)"
     done
-    echo "== mount entries =="
-    grep -E 'oplus-services|SystemUI' /proc/mounts | head -n 10
+    tail -n 15 "$DATA/boot.log" 2>/dev/null
     ;;
-uninstall)
-    touch "$MODDIR/disable"
-    touch "$MODDIR/remove"
-    sync
-    echo "已标记移除；重启后 KernelSU 会清理本模块，重启前功能保持现状"
+  reset)
+    echo 0 > "$DATA/boot_count"
+    rm -f "$DATA/skip_mount"
+    echo "counter reset, mount re-enabled on next boot"
     ;;
-*)
-    echo "usage: sh action.sh log|export|status|uninstall"
+  skip)
+    echo "skip requested by user at $(date '+%F %T')" > "$DATA/skip_mount"
+    echo "mount disabled from next boot; run 'reset' to re-enable"
+    ;;
+  export)
+    tar -czf /sdcard/flexwin_logs.tar.gz -C "$DATA" logs 2>/dev/null
+    echo /sdcard/flexwin_logs.tar.gz
+    ;;
+  *)
+    echo "usage: action.sh log|boot|status|reset|skip|export"
     ;;
 esac

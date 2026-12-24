@@ -92,6 +92,10 @@
     <string name="home_section_log">日志导出</string>
     <string name="home_log_desc">导出 LSPosed 与系统日志，便于排查问题</string>
     <string name="home_log_action">导出日志</string>
+    <string name="home_probe_title">抓取日志</string>
+    <string name="home_probe_desc">打开后启动全部探针，关闭则所有探针静默</string>
+    <string name="home_probe_on">已开启抓取，探针开始记录</string>
+    <string name="home_probe_off">已关闭抓取，探针全部静默</string>
     <string name="home_version_placeholder">v5.0.3</string>
     <string name="home_mount_apk">模块 APK</string>
     <string name="mount_summary_checking">检测中…</string>

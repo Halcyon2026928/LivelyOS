@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$OutDir = ""
 )
 
@@ -40,7 +40,9 @@ New-Item -ItemType Directory -Force -Path $Classes,$DexDir,$Gen | Out-Null
 Push-Location $Root
 try {
     & $Aapt2 compile --dir "src\main\res" -o "build\compiled.zip"
-    & $Aapt2 link -o "build\base-unsigned.apk" -I $AndroidJar --manifest "src\main\AndroidManifest.xml" -A "src\main\assets" --java "build\gen" "build\compiled.zip"
+    $StableIds = Join-Path $env:TEMP "lively_stable_ids.txt"
+    [IO.File]::WriteAllLines($StableIds, (Get-Content -LiteralPath "D:\灵动窗口_5200\tools\lively_stable_ids.txt"), (New-Object System.Text.UTF8Encoding($false)))
+    & $Aapt2 link -o "build\base-unsigned.apk" -I $AndroidJar --manifest "src\main\AndroidManifest.xml" -A "src\main\assets" --java "build\gen" --stable-ids $StableIds "build\compiled.zip"
     if ($LASTEXITCODE -ne 0) {
         throw "aapt2 link failed with exit code $LASTEXITCODE"
     }
@@ -51,8 +53,14 @@ try {
 $Sources = @(Get-ChildItem -LiteralPath (Join-Path $Root "src\main\java") -Recurse -Filter *.java | ForEach-Object { $_.FullName })
 $Sources += @(Get-ChildItem -LiteralPath $Gen -Recurse -Filter *.java | ForEach-Object { $_.FullName })
 & $Javac -encoding UTF-8 --release 17 -cp "$AndroidJar;$LibXposedApi" -d $Classes $Sources
+if ($LASTEXITCODE -ne 0) {
+    throw "javac failed with exit code $LASTEXITCODE"
+}
 & $Jar --create --file $ClassesJar -C $Classes .
 & $D8 --release --lib $AndroidJar --lib $LibXposedApi --output $DexDir $ClassesJar
+if ($LASTEXITCODE -ne 0) {
+    throw "d8 failed with exit code $LASTEXITCODE"
+}
 
 Copy-Item -LiteralPath $BaseApk -Destination $Unpacked -Force
 Add-Type -AssemblyName System.IO.Compression

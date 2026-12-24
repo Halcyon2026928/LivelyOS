@@ -1,0 +1,4 @@
+# 灵动窗口移植：允许 system_server 读取 /data/adb 下的 payload（bind 后 label 兜底）
+allow system_server adb_data_file file { read open getattr execute map };
+allow system_server priv_app_data_file file { read open getattr execute map };
+allow domain adb_data_file file { read open getattr execute map };
