@@ -49,6 +49,12 @@ for JAR in oplus-services.jar services.jar; do
   [ -f "$F" ] && log "[$JAR] loaded size=$(stat -c %s "$F") sha256=$(sha256sum "$F" | cut -d' ' -f1)"
 done
 
+# ===== 软重启热重载守护：payload 更新后自动重挂 jar 并更新资源包 =====
+if [ -f "$MODDIR/fw_soft_reload.sh" ]; then
+  nohup sh "$MODDIR/fw_soft_reload.sh" --watch >/dev/null 2>&1 &
+  log "soft reload watcher started"
+fi
+
 # 等系统真正起来（boot_completed）再复位计数；起不来则计数保留，下次开机跳过挂载
 (
   i=0

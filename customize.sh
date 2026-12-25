@@ -22,6 +22,14 @@ if [ ! -f "$APK" ]; then
     exit 0
 fi
 
+# 模块包解压完成后立即将新 payload 挂到系统框架，随后由 service.sh 守护进程监听后续更新；
+# 用户软重启（重启 system_server/framework）即可加载新 jar，无需硬重启。
+touch "$MODPATH/.fw_ready" 2>/dev/null
+if [ -f "$MODPATH/fw_soft_reload.sh" ]; then
+    sh "$MODPATH/fw_soft_reload.sh" --apply "$MODPATH"
+    ui_print "- 已重挂系统框架 payload（软重启后生效）"
+fi
+
 if pm list packages 2>/dev/null | grep -q "^package:$OLD_PKG$"; then
     ui_print "- 卸载旧包名入口 APK"
     pm uninstall "$OLD_PKG" >/dev/null 2>&1

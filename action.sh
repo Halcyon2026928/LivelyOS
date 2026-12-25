@@ -27,11 +27,15 @@ case "$1" in
     echo "skip requested by user at $(date '+%F %T')" > "$DATA/skip_mount"
     echo "mount disabled from next boot; run 'reset' to re-enable"
     ;;
+  remount|reload)
+    sh "$MODDIR/fw_soft_reload.sh" --apply "$MODDIR"
+    echo "payload remounted; run soft reboot to reload system_server"
+    ;;
   export)
     tar -czf /sdcard/flexwin_logs.tar.gz -C "$DATA" logs 2>/dev/null
     echo /sdcard/flexwin_logs.tar.gz
     ;;
   *)
-    echo "usage: action.sh log|boot|status|reset|skip|export"
+    echo "usage: action.sh log|boot|status|reset|skip|remount|export"
     ;;
 esac

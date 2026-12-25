@@ -1,6 +1,10 @@
 package io.github.halcyon2026928.gt8plivelyos;
 
+import android.content.Context;
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
+import android.content.res.Resources;
+import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.util.Log;
 
@@ -18,6 +22,7 @@ public final class ModuleEntry extends XposedModule {
     private static final String SYSTEMUI = "com.android.systemui";
     private static final String LAUNCHER = "com.android.launcher";
     private static final String MENU_TITLE = "后台运行";
+    private static final String MODULE_PKG = "io.github.halcyon2026928.gt8plivelyos";
     private static final int EVENT_LIVELY_RUN = 2006;
 
     private volatile boolean mSystemUiHooksInstalled;
@@ -200,11 +205,15 @@ public final class ModuleEntry extends XposedModule {
         Object builder = builderClass.getDeclaredConstructor().newInstance();
         callMethod(builder, "reset");
 
-        Class<?> drawableIds = findClass("com.android.wm.shell.R$drawable", cl);
-        int iconId = getStaticIntField(drawableIds, "flexible_mini_icon");
         ColorStateList colors = findExistingTitleColors(items);
-
-        callMethod(builder, "setIconId", iconId);
+        Drawable runIcon = loadLivelyRunIcon(self);
+        if (runIcon != null) {
+            callMethod(builder, "setIcon", runIcon);
+        } else {
+            Class<?> drawableIds = findClass("com.android.wm.shell.R$drawable", cl);
+            int iconId = getStaticIntField(drawableIds, "flexible_mini_icon");
+            callMethod(builder, "setIconId", iconId);
+        }
         callMethod(builder, "setTitle", MENU_TITLE);
         callMethod(builder, "setIsEnable", true);
         callMethod(builder, "setForceTint", 0);
@@ -212,6 +221,35 @@ public final class ModuleEntry extends XposedModule {
         callMethod(builder, "setGroupId", 1);
         items.add(callMethod(builder, "build"));
         log(Log.INFO, TAG, "added menu item: " + MENU_TITLE);
+    }
+
+    /**
+     * 「后台运行」项图标：用与通知小图标同款的「手机描边 + 声波」矢量图
+     * （模块资源里已有的 oplus_lively_flexible_mini_run）。
+     * 资源 ID 必须按模块包去解析，不能直接塞给 SystemUI 的 Resources；
+     * 再按当前深浅色染成黑/白，和菜单文字保持一致。
+     */
+    private Drawable loadLivelyRunIcon(Object self) {
+        try {
+            Object ctxObj = getField(self, "mContext");
+            if (!(ctxObj instanceof Context)) {
+                return null;
+            }
+            Context ctx = (Context) ctxObj;
+            Resources moduleRes = ctx.getPackageManager().getResourcesForApplication(MODULE_PKG);
+            Drawable d = moduleRes.getDrawable(R.drawable.oplus_lively_flexible_mini_run, null);
+            if (d == null) {
+                return null;
+            }
+            d = d.mutate();
+            boolean night = (ctx.getResources().getConfiguration().uiMode
+                    & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+            d.setTint(night ? 0xffffffff : 0xff000000);
+            return d;
+        } catch (Throwable t) {
+            log(Log.WARN, TAG, "load module run icon failed: " + t);
+            return null;
+        }
     }
 
     private static ColorStateList findExistingTitleColors(List<?> items) {
