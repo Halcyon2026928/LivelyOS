@@ -36,6 +36,16 @@ public final class LivelyProbeHook {
     private static int sHookedOk;
     private static int sHookedFail;
 
+    // 自由小窗收球动画的深层探针状态（只在 defaultCallAnimationStart→End 期间有效）
+    private static volatile Object sFreeMask;
+    private static volatile Object sFreeLeash;
+    private static volatile Object sFreeTask;
+    private static volatile Object sFreeIcon;
+    private static volatile boolean sFreeActive;
+    private static volatile int sFreeFrame;
+    private static volatile int sMaskLayerId = -1;
+    private static volatile int sLeashLayerId = -1;
+
     private ClassLoader mCl;
 
     public void install(ClassLoader cl) {
@@ -48,6 +58,7 @@ public final class LivelyProbeHook {
         hookRotationPark();
         hookBall();
         hookBallView();
+        hookBallBg();
         hookRtCrop();
         hookCaption();
         hookCaptionTiming();
@@ -61,6 +72,7 @@ public final class LivelyProbeHook {
         hookCrop();
         hookClipGeo();
         hookCardLayers();
+        hookFreeWindowLayers();
         XposedBridge.log(TAG + " install done: ok=" + sHookedOk + " fail=" + sHookedFail
                 + " cost=" + (SystemClock.elapsedRealtime() - t0) + "ms");
     }
@@ -502,6 +514,265 @@ public final class LivelyProbeHook {
                                     + lightState(param.args[0]));
                         }
                     }, key + "Property.setValue");
+        }
+    }
+
+    // ---------------- 悬浮球背景层探针 ----------------
+    //
+    // 悬浮球是独立的全屏 window（OplusOSZoomFloatHandleView），球的白底不是图标本身，
+    // 而是 mFloatHandleViewContainer（FrameLayout）的纯色背景 + OplusOutlineAdapter 平滑圆角
+    // outline + clipToOutline + elevation 阴影。这里只记录这层的实际状态：
+    //   outline 每次计算的 (w,h,weight,rect/半径/path/alpha)、背景色、裁剪开关、缩放/透明度。
+    // 目的：对比“第一次收球（有灰直角）”和“第二次（无灰直角）”两次这个容器差在哪。
+
+    private static Object sBallBgRoot;
+
+    private void hookBallBg() {
+        Class<?> view = XposedHelpers.findClassIfExists(
+                "com.android.server.wm.floathandle.FloatHandleView", mCl);
+        if (view == null) {
+            log("miss-ballbg", "BALLBG FloatHandleView missing");
+            return;
+        }
+        try {
+            XposedBridge.hookAllConstructors(view, new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    sBallBgRoot = param.thisObject;
+                    log("ballBgNew", "BALLBG new" + containerState(param.thisObject));
+                }
+            });
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + " BALLBG ctor hook fail=" + t);
+        }
+
+        Class<?> prov = XposedHelpers.findClassIfExists(
+                "com.android.server.wm.floathandle.FloatHandleView$1", mCl);
+        if (prov != null) {
+            hook(prov, "getOutline", new Object[]{android.view.View.class, android.graphics.Outline.class},
+                    new XC_MethodHook() {
+                        @Override
+                        protected void afterHookedMethod(MethodHookParam param) {
+                            try {
+                                android.view.View v = (android.view.View) param.args[0];
+                                Object w = fieldOf(param.thisObject, "val$finalWeight");
+                                log("ballOutline" + v.getWidth() + "x" + v.getHeight() + f(w),
+                                        "BALLBG outline wh=" + v.getWidth() + "x" + v.getHeight()
+                                                + " weight=" + f(w)
+                                                + " clip=" + v.getClipToOutline()
+                                                + " bg=" + bgOf(v)
+                                                + " sx=" + f(v.getScaleX()) + " sy=" + f(v.getScaleY())
+                                                + " ta=" + f(v.getTransitionAlpha())
+                                                + " el=" + f(v.getElevation())
+                                                + " o=" + outlineOf((android.graphics.Outline) param.args[1]));
+                            } catch (Throwable t) {
+                                XposedBridge.log(TAG + " BALLBG outline hook err=" + t);
+                            }
+                        }
+                    }, "FloatHandleView$1.getOutline");
+        } else {
+            log("miss-ballbg-prov", "BALLBG FloatHandleView$1 missing");
+        }
+
+        // 容器白底就是一句 setBackgroundColor，任何一次重设都记（含 refresh / 模式切换）
+        try {
+            XposedBridge.hookAllMethods(android.view.View.class, "setBackgroundColor",
+                    new XC_MethodHook() {
+                        @Override
+                        protected void afterHookedMethod(MethodHookParam param) {
+                            try {
+                                android.view.View v = (android.view.View) param.thisObject;
+                                if (!inBallTree(v)) return;
+                                int c = ((Number) param.args[0]).intValue();
+                                log("ballBgColor" + Integer.toHexString(c)
+                                                + v.getWidth() + "x" + v.getHeight(),
+                                        "BALLBG bgcolor " + v.getClass().getSimpleName()
+                                                + " wh=" + v.getWidth() + "x" + v.getHeight()
+                                                + " color=#" + Integer.toHexString(c)
+                                                + " a=" + f(android.graphics.Color.alpha(c) / 255f)
+                                                + " clip=" + v.getClipToOutline()
+                                                + " el=" + f(v.getElevation()));
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                    });
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + " BALLBG bgcolor hook fail=" + t);
+        }
+
+        // 球真正显示出来的那一刻，把容器状态打一遍（“灰直角有没有”的现场）
+        hook(view, "setVisibility", new Object[]{int.class}, new XC_MethodHook() {
+            @Override
+            protected void beforeHookedMethod(MethodHookParam param) {
+                int vis = ((Number) param.args[0]).intValue();
+                if (vis == android.view.View.VISIBLE) {
+                    log("ballBgShow", "BALLBG show" + containerState(param.thisObject));
+                    try {
+                        StringBuilder sb = new StringBuilder();
+                        viewTree((android.view.View) param.thisObject, 0, new int[]{0}, sb);
+                        if (sb.length() > 0) {
+                            log("ballBgTree", "BALLBG tree" + sb);
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+        }, "FloatHandleView.setVisibility(bg)");
+
+        // 背景被替换成什么（磨砂 drawable / 纯色），以及 drawable 自己算出来的 bounds
+        try {
+            XposedBridge.hookAllMethods(android.view.View.class, "setBackground",
+                    new XC_MethodHook() {
+                        @Override
+                        protected void afterHookedMethod(MethodHookParam param) {
+                            try {
+                                android.view.View v = (android.view.View) param.thisObject;
+                                if (!inBallTree(v)) return;
+                                android.graphics.drawable.Drawable d =
+                                        (android.graphics.drawable.Drawable) param.args[0];
+                                String bounds = "-";
+                                if (d != null) {
+                                    android.graphics.Rect r = d.getBounds();
+                                    bounds = r.toShortString();
+                                }
+                                log("ballSetBg" + bgOf(v) + v.getWidth() + "x" + v.getHeight(),
+                                        "BALLBG setBackground " + v.getClass().getSimpleName()
+                                                + " wh=" + v.getWidth() + "x" + v.getHeight()
+                                                + " drawable=" + (d == null ? "null" : d.getClass().getName())
+                                                + " bounds=" + bounds
+                                                + " clip=" + v.getClipToOutline()
+                                                + " o=" + outlineOfV(v));
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                    });
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + " BALLBG setBackground hook fail=" + t);
+        }
+
+        // 磨砂背景的装配入口：setBlurBackground(container, ctx)
+        Class<?> blurUtil = XposedHelpers.findClassIfExists(
+                "com.android.server.wm.floathandle.OplusBlurViewUtils", mCl);
+        if (blurUtil != null) {
+            try {
+                XposedBridge.hookAllMethods(blurUtil, "setBlurBackground",
+                        new XC_MethodHook() {
+                            @Override
+                            protected void afterHookedMethod(MethodHookParam param) {
+                                try {
+                                    android.view.View v = (android.view.View) param.args[0];
+                                    log("ballBlurBg" + v.getWidth() + "x" + v.getHeight(),
+                                            "BALLBG blurBg target=" + v.getClass().getSimpleName()
+                                                    + " wh=" + v.getWidth() + "x" + v.getHeight()
+                                                    + " attached=" + v.isAttachedToWindow()
+                                                    + " clip=" + v.getClipToOutline()
+                                                    + " bg=" + bgOf(v)
+                                                    + " o=" + outlineOfV(v));
+                                } catch (Throwable ignored) {
+                                }
+                            }
+                        });
+            } catch (Throwable t) {
+                XposedBridge.log(TAG + " BALLBG blurBg hook fail=" + t);
+            }
+        } else {
+            log("miss-ballbg-blur", "BALLBG OplusBlurViewUtils missing");
+        }
+
+        // 磨砂参数落在 ViewRootManager 上：半径/参数/兜底色
+        Class<?> vrm = XposedHelpers.findClassIfExists("com.oplus.view.ViewRootManager", mCl);
+        if (vrm != null) {
+            for (String m : new String[]{"setBlurRadius", "setBlurParams", "setColor"}) {
+                try {
+                    XposedBridge.hookAllMethods(vrm, m, new XC_MethodHook() {
+                        @Override
+                        protected void afterHookedMethod(MethodHookParam param) {
+                            try {
+                                android.view.View v = (android.view.View) fieldOf(
+                                        param.thisObject, "mView");
+                                if (v == null || !inBallTree(v)) return;
+                                log("ballVrm" + param.method.getName() + valueKey(param.args),
+                                        "BALLBG vrm " + param.method.getName()
+                                                + " args=" + (param.args.length > 0 ? param.args[0] : "-")
+                                                + " on=" + v.getClass().getSimpleName()
+                                                + " " + v.getWidth() + "x" + v.getHeight());
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                    });
+                } catch (Throwable t) {
+                    XposedBridge.log(TAG + " BALLBG vrm." + m + " hook fail=" + t);
+                }
+            }
+        } else {
+            log("miss-ballbg-vrm", "BALLBG ViewRootManager missing");
+        }
+    }
+
+    private static String outlineOfV(android.view.View v) {
+        try {
+            Object p = v.getOutlineProvider();
+            android.graphics.Outline o = new android.graphics.Outline();
+            p.getClass().getMethod("getOutline", android.view.View.class, android.graphics.Outline.class)
+                    .invoke(p, v, o);
+            return outlineOf(o);
+        } catch (Throwable t) {
+            return "err:" + t.getClass().getSimpleName();
+        }
+    }
+
+    private static boolean inBallTree(android.view.View v) {
+        android.view.View p = v;
+        for (int i = 0; i < 12 && p != null; i++) {
+            if ("FloatHandleView".equals(p.getClass().getSimpleName())) return true;
+            android.view.ViewParent pp = p.getParent();
+            p = pp instanceof android.view.View ? (android.view.View) pp : null;
+        }
+        return false;
+    }
+
+    private static String containerState(Object root) {
+        Object cont = field(root, "mFloatHandleViewContainer");
+        if (!(cont instanceof android.view.View)) return " cont=null";
+        android.view.View v = (android.view.View) cont;
+        StringBuilder sb = new StringBuilder();
+        sb.append(" cont=").append(v.getWidth()).append("x").append(v.getHeight())
+                .append(" l/t=").append(v.getLeft()).append(",").append(v.getTop())
+                .append(" vis=").append(v.getVisibility())
+                .append(" a=").append(f(v.getAlpha()))
+                .append(" ta=").append(f(v.getTransitionAlpha()))
+                .append(" sx=").append(f(v.getScaleX())).append(" sy=").append(f(v.getScaleY()))
+                .append(" x=").append(f(v.getX())).append(" y=").append(f(v.getY()))
+                .append(" clip=").append(v.getClipToOutline())
+                .append(" el=").append(f(v.getElevation()))
+                .append(" bg=").append(bgOf(v));
+        try {
+            Object p = v.getOutlineProvider();
+            android.graphics.Outline o = new android.graphics.Outline();
+            p.getClass().getMethod("getOutline", android.view.View.class, android.graphics.Outline.class)
+                    .invoke(p, v, o);
+            sb.append(" o=").append(outlineOf(o));
+        } catch (Throwable t) {
+            sb.append(" o=err:").append(t.getClass().getSimpleName());
+        }
+        return sb.toString();
+    }
+
+    private static String outlineOf(android.graphics.Outline o) {
+        if (o == null) return "null";
+        try {
+            android.graphics.Rect r = new android.graphics.Rect();
+            boolean hasRect = o.getRect(r);
+            Object path = fieldOf(o, "mPath");
+            String mode = path != null ? "path"
+                    : (hasRect ? (o.getRadius() > 0f ? "round" : "rect") : "empty");
+            return "mode=" + mode
+                    + " rect=" + (hasRect ? r.toShortString() : "-")
+                    + " r=" + f(o.getRadius())
+                    + " a=" + f(o.getAlpha())
+                    + " empty=" + o.isEmpty();
+        } catch (Throwable t) {
+            return "err:" + t.getClass().getSimpleName();
         }
     }
 
@@ -1001,6 +1272,449 @@ public final class LivelyProbeHook {
                 }
             }, "ClickToMiniMizeAnim.callAnimationStart");
         }
+    }
+
+    private void hookFreeWindowLayers() {
+        Class<?> spec = XposedHelpers.findClassIfExists(
+                "com.android.server.wm.FlexibleFloatHandleAnimationSpec", mCl);
+        Class<?> tx = XposedHelpers.findClassIfExists("android.view.SurfaceControl$Transaction", mCl);
+        Class<?> cb = XposedHelpers.findClassIfExists(
+                "com.android.server.wm.floatwindow.FlexibleAnimationCallbackAdapter", mCl);
+        if (spec == null || tx == null || cb == null) {
+            XposedBridge.log(TAG + " freeLayers miss spec=" + (spec != null) + " tx=" + (tx != null) + " cb=" + (cb != null));
+            return;
+        }
+        try {
+            XposedHelpers.findAndHookMethod(spec, "defaultCallAnimationStart", tx, cb, new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    Object self = param.thisObject;
+                    if (self == null) return;
+                    sFreeMask = fieldOf(self, "mMaskSurface");
+                    sFreeLeash = fieldOf(self, "mTaskAnimLeash");
+                    sFreeTask = fieldOf(self, "mTaskSurface");
+                    sFreeIcon = fieldOf(self, "mIconSurface");
+                    sFreeFrame = 0;
+                    sFreeActive = sFreeMask != null;
+                    StringBuilder sb = new StringBuilder("freeLayers");
+                    try {
+                        sb.append(" animType=").append(fieldOf(self, "mAnimationType"))
+                                .append(" origType=").append(fieldOf(self, "mOriginalAnimType"))
+                                .append(" start=").append(fieldOf(self, "mStartBounds"))
+                                .append(" end=").append(fieldOf(self, "mEndBounds"))
+                                .append(" fromCr=").append(fieldOf(self, "mFromCornerRadius"))
+                                .append(" toCr=").append(fieldOf(self, "mToCornerRadius"))
+                                .append(" taskScale=").append(fieldOf(self, "mTaskScale"))
+                                .append(" taskW=").append(fieldOf(self, "mTaskBoundsWidth"))
+                                .append(" taskH=").append(fieldOf(self, "mTaskBoundsHeight"));
+                        Object color = fieldOf(self, "mMaskSurfaceColor");
+                        sb.append(" maskColor=").append(color instanceof Integer
+                                ? String.format("#%08X", (Integer) color) : String.valueOf(color));
+                        Object h = fieldOf(self, "mLeashAnimSpec");
+                        if (h != null) {
+                            sb.append(" leash{alpha=").append(holder(h, "getAlpha"))
+                                    .append(",cr=").append(holder(h, "getCornerRadius"))
+                                    .append(",w=").append(holder(h, "getWinCropW"))
+                                    .append(",h=").append(holder(h, "getWinCropH"))
+                                    .append(",shadow=").append(holder(h, "getShadowRadius"))
+                                    .append('}');
+                        }
+                        sb.append(" layers=[");
+                        String[] names = {"mOriginTaskParent", "mTaskAnimLeash", "mTaskSurface",
+                                "mSnapshotSurface", "mMaskSurface", "mIconSurface"};
+                        for (int i = 0; i < names.length; i++) {
+                            if (i > 0) sb.append("; ");
+                            sb.append(names[i]).append('=').append(scDesc(fieldOf(self, names[i])));
+                        }
+                        sb.append(']');
+                    } catch (Throwable t) {
+                        sb.append(" detailErr=").append(t);
+                    }
+                    XposedBridge.log(TAG + " " + sb);
+                    try {
+                        int debugType = -1;
+                        Class<?> dbg = XposedHelpers.findClassIfExists(
+                                "com.android.server.wm.FlexibleWindowManagerDebugConfig", mCl);
+                        if (dbg != null) {
+                            java.lang.reflect.Field df = dbg.getDeclaredField("DEBUG_FLEXIBLE_TASK_CONER_TYPE");
+                            df.setAccessible(true);
+                            debugType = df.getInt(null);
+                        }
+                        XposedBridge.log(TAG + " freeDeepStart debugType=" + debugType
+                                + " cropTaskH=" + fieldOf(self, "mIsCropTaskH")
+                                + " mask=" + scDesc(sFreeMask) + "@" + Integer.toHexString(System.identityHashCode(sFreeMask))
+                                + " leash=" + scDesc(sFreeLeash) + "@" + Integer.toHexString(System.identityHashCode(sFreeLeash))
+                                + " maskLayerId=" + sMaskLayerId);
+                    } catch (Throwable t) {
+                        XposedBridge.log(TAG + " freeDeepStart err=" + t);
+                    }
+                    scheduleSfDump(sMaskLayerId, "r1");
+                }
+            });
+            sHookedOk++;
+            XposedBridge.log(TAG + " hooked freeLayers defaultCallAnimationStart");
+
+            XposedHelpers.findAndHookMethod(spec, "defaultApplyAnimSpec", tx, new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    if (!sFreeActive || param.thisObject == null) return;
+                    int f = ++sFreeFrame;
+                    if (!shouldLogFreeFrame(f)) return;
+                    try {
+                        XposedBridge.log(TAG + " " + freeDeepFrame(param.thisObject, f));
+                    } catch (Throwable t) {
+                        XposedBridge.log(TAG + " freeDeepFrame err=" + t);
+                    }
+                }
+            });
+            sHookedOk++;
+            XposedBridge.log(TAG + " hooked freeLayers defaultApplyAnimSpec");
+
+            XposedHelpers.findAndHookMethod(spec, "defaultCallAnimationEnd", tx, cb, new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    if (sFreeActive) {
+                        XposedBridge.log(TAG + " freeDeepEnd frame=" + sFreeFrame
+                                + " maskValid=" + scDesc(sFreeMask));
+                    }
+                }
+
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    sFreeActive = false;
+                }
+            });
+            sHookedOk++;
+            XposedBridge.log(TAG + " hooked freeLayers defaultCallAnimationEnd");
+        } catch (Throwable t) {
+            sHookedFail++;
+            XposedBridge.log(TAG + " freeLayers hook FAILED: " + t);
+        }
+        hookFreeDeepTx(tx);
+    }
+
+    /** 抓正常动画帧里应下发给 mask 的圆角/crop/alpha 计算值（和官方方法同一套公式）。 */
+    private static String freeDeepFrame(Object self, int frame) {
+        StringBuilder sb = new StringBuilder("freeDeepFrame f=").append(frame);
+        try {
+            Object h = fieldOf(self, "mLeashAnimSpec");
+            if (h == null) return sb.append(" leashSpec=null").toString();
+            float w = num(holder(h, "getWinCropW"));
+            float hh = num(holder(h, "getWinCropH"));
+            float cr = num(holder(h, "getCornerRadius"));
+            float alpha = num(holder(h, "getAlpha"));
+            int tw = (int) num(fieldOf(self, "mTaskBoundsWidth"));
+            int th = (int) num(fieldOf(self, "mTaskBoundsHeight"));
+            boolean cropH = Boolean.TRUE.equals(fieldOf(self, "mIsCropTaskH"));
+            float curScale = cropH ? (tw > 0 ? w / tw : 1f) : (th > 0 ? hh / th : 1f);
+            int cropW;
+            int cropHgt;
+            if (!cropH) {
+                cropHgt = th;
+                cropW = Math.min((int) (w / curScale), tw);
+            } else {
+                cropW = tw;
+                cropHgt = Math.min((int) (hh / curScale), th);
+            }
+            float maskCr = curScale != 0f ? cr / curScale : 0f;
+            sb.append(" cropTaskH=").append(cropH)
+                    .append(" curScale=").append(curScale)
+                    .append(" crop=").append(cropW).append('x').append(cropHgt)
+                    .append(" leashCr=").append(cr)
+                    .append(" maskCr=").append(maskCr)
+                    .append(" leashAlpha=").append(alpha)
+                    .append(" maskAlpha=").append(1f - alpha)
+                    .append(" xy=").append(holder(h, "getTransX")).append(',').append(holder(h, "getTransY"))
+                    .append(" maskValid=").append(scDesc(sFreeMask));
+        } catch (Throwable t) {
+            sb.append(" err=").append(t);
+        }
+        return sb.toString();
+    }
+
+    private static boolean shouldLogFreeFrame(int f) {
+        return f <= 5 || f % 15 == 0;
+    }
+
+    private static float num(Object o) {
+        if (o instanceof Number) return ((Number) o).floatValue();
+        try {
+            return Float.parseFloat(String.valueOf(o));
+        } catch (Throwable t) {
+            return 0f;
+        }
+    }
+
+    private static String freeLayerTag(Object sc) {
+        if (sc == null) return null;
+        if (sc == sFreeMask) return "mask";
+        if (sc == sFreeLeash) return "leash";
+        if (sc == sFreeTask) return "task";
+        return null;
+    }
+
+    /**
+     * 深层：抓真正下发到 mTaskAnimLeash / mMaskSurface 的 Transaction 调用。
+     * C17 的圆角入口是 setCornerRadiusExt(SurfaceControl,float,float,int)，
+     * 不是 setCornerRadius；wrapper 的 setSmoothCornerRadius 也要一起抓。
+     */
+    private void hookFreeDeepTx(Class<?> txCls) {
+        try {
+            Class<?> builder = XposedHelpers.findClassIfExists(
+                    "android.view.SurfaceControl$Builder", mCl);
+            if (builder != null) {
+                java.util.Set<java.lang.reflect.Method> hs = XposedBridge.hookAllMethods(
+                        builder, "build", new XC_MethodHook() {
+                            @Override
+                            protected void afterHookedMethod(MethodHookParam param) {
+                                try {
+                                    Object b = param.thisObject;
+                                    String nm = String.valueOf(fieldOf(b, "mName"));
+                                    if (!nm.startsWith("flexible.anim.mask#") && !nm.startsWith("animLeash#")) {
+                                        return;
+                                    }
+                                    Object sc = param.getResult();
+                                    int lid = layerId(sc);
+                                    Object par = fieldOf(b, "mParent");
+                                    int pid = layerId(par);
+                                    if (nm.startsWith("flexible.anim.mask#")) {
+                                        sMaskLayerId = lid;
+                                    } else {
+                                        sLeashLayerId = lid;
+                                    }
+                                    Object fl = fieldOf(b, "mFlags");
+                                    String fh = fl instanceof Integer
+                                            ? "0x" + Integer.toHexString((Integer) fl) : String.valueOf(fl);
+                                    XposedBridge.log(TAG + " freeDeepBuild name=" + nm
+                                            + " lid=" + lid
+                                            + " flags=" + fh
+                                            + " parent=" + scName(par) + "@" + pid
+                                            + " w=" + fieldOf(b, "mWidth") + " h=" + fieldOf(b, "mHeight")
+                                            + " fmt=" + fieldOf(b, "mFormat")
+                                            + " meta=" + fieldOf(b, "mMetadata")
+                                            + " callsite=" + fieldOf(b, "mCallsite"));
+                                } catch (Throwable t) {
+                                    XposedBridge.log(TAG + " freeDeepBuild err=" + t);
+                                }
+                            }
+                        });
+                if (!hs.isEmpty()) {
+                    XposedBridge.log(TAG + " hooked freeDeep Builder.build x" + hs.size());
+                }
+            } else {
+                XposedBridge.log(TAG + " freeDeep Builder class missing");
+            }
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + " freeDeep Builder hook FAILED: " + t);
+        }
+        try {
+            Class<?> util = XposedHelpers.findClassIfExists(
+                    "com.android.server.wm.FlexibleWindowUtils", mCl);
+            if (util != null) {
+                final XC_MethodHook utilHook = new XC_MethodHook() {
+                    @Override
+                    protected void beforeHookedMethod(MethodHookParam param) {
+                        if (!sFreeActive) return;
+                        Object[] a = param.args;
+                        if (a == null || a.length < 3) return;
+                        String tag = freeLayerTag(a[1]);
+                        if (tag == null || !shouldLogFreeFrame(sFreeFrame)) return;
+                        XposedBridge.log(TAG + " freeDeepUtil f=" + sFreeFrame + " layer=" + tag
+                                + " r=" + a[2] + " w=" + (a.length > 3 ? a[3] : "-")
+                                + " sc=" + scDesc(a[1]));
+                    }
+                };
+                java.util.Set<java.lang.reflect.Method> hs =
+                        XposedBridge.hookAllMethods(util, "setSmoothCornerRadius", utilHook);
+                XposedBridge.log(TAG + " hooked freeDeep util.setSmoothCornerRadius x" + hs.size());
+            }
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + " freeDeep util hook FAILED: " + t);
+        }
+
+        try {
+            Class<?> wrap = XposedHelpers.findClassIfExists(
+                    "com.oplus.wrapper.view.SurfaceControl$Transaction", mCl);
+            if (wrap != null) {
+                final XC_MethodHook wrapHook = new XC_MethodHook() {
+                    @Override
+                    protected void beforeHookedMethod(MethodHookParam param) {
+                        if (!sFreeActive) return;
+                        Object[] a = param.args;
+                        if (a == null || a.length < 4) return;
+                        String tag = freeLayerTag(a[1]);
+                        if (tag == null || !shouldLogFreeFrame(sFreeFrame)) return;
+                        StringBuilder sb = new StringBuilder("freeDeepWrap f=").append(sFreeFrame)
+                                .append(" layer=").append(tag).append(" args=");
+                        for (int i = 2; i < a.length; i++) {
+                            if (i > 2) sb.append(',');
+                            sb.append(a[i]);
+                        }
+                        XposedBridge.log(TAG + " " + sb);
+                    }
+                };
+                for (String m : new String[]{"setSmoothCornerRadius", "setCornerRadius"}) {
+                    java.util.Set<java.lang.reflect.Method> hs =
+                            XposedBridge.hookAllMethods(wrap, m, wrapHook);
+                    if (!hs.isEmpty()) {
+                        XposedBridge.log(TAG + " hooked freeDeep wrapper." + m + " x" + hs.size());
+                    }
+                }
+            } else {
+                XposedBridge.log(TAG + " freeDeep wrapper class missing");
+            }
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + " freeDeep wrapper hook FAILED: " + t);
+        }
+
+        if (txCls == null) return;
+        for (final String op : new String[]{"setCornerRadiusExt", "setSmoothCornerRadius", "setCornerRadius",
+                "setWindowCrop", "setScale", "setAlpha", "setColor", "setLayer", "setPosition",
+                "setShadowRadius", "setMetadata", "show", "hide"}) {
+            try {
+                XC_MethodHook h = new XC_MethodHook() {
+                    @Override
+                    protected void beforeHookedMethod(MethodHookParam param) {
+                        if (!sFreeActive) return;
+                        Object[] a = param.args;
+                        if (a == null || a.length == 0) return;
+                        String tag = freeLayerTag(a[0]);
+                        if (tag == null || !shouldLogFreeFrame(sFreeFrame)) return;
+                        StringBuilder sb = new StringBuilder("freeDeepTx f=").append(sFreeFrame)
+                                .append(" ").append(op).append(" layer=").append(tag).append(" args=");
+                        for (int i = 1; i < a.length; i++) {
+                            if (i > 1) sb.append(',');
+                            Object o = a[i];
+                            sb.append(o instanceof float[] ? java.util.Arrays.toString((float[]) o) : String.valueOf(o));
+                        }
+                        XposedBridge.log(TAG + " " + sb);
+                    }
+                };
+                java.util.Set<java.lang.reflect.Method> hs = XposedBridge.hookAllMethods(txCls, op, h);
+                if (!hs.isEmpty()) {
+                    XposedBridge.log(TAG + " hooked freeDeep tx." + op + " x" + hs.size());
+                }
+            } catch (Throwable t) {
+                XposedBridge.log(TAG + " freeDeep tx." + op + " FAILED: " + t);
+            }
+        }
+    }
+
+    private static int layerId(Object sc) {
+        if (sc == null) return -1;
+        try {
+            Object v = XposedHelpers.callMethod(sc, "getLayerId");
+            if (v instanceof Integer) return (Integer) v;
+        } catch (Throwable ignored) {
+        }
+        return -1;
+    }
+
+    /** 动画期间在后台抓两次 SurfaceFlinger 里 mask 层的实际状态，不阻塞动画线程。 */
+    private static void scheduleSfDump(final int layerId, final String tag) {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    Thread.sleep(120);
+                    dumpSf(layerId, tag + "@120");
+                    Thread.sleep(260);
+                    dumpSf(layerId, tag + "@380");
+                } catch (Throwable t) {
+                    XposedBridge.log(TAG + " freeDeepSF thread err=" + t);
+                }
+            }
+        }, "lively-sf-dump").start();
+    }
+
+    private static void dumpSf(int layerId, String tag) {
+        long t0 = SystemClock.elapsedRealtime();
+        java.io.File f = new java.io.File("/data/system/lively_sf_" + layerId + ".txt");
+        StringBuilder sb = new StringBuilder();
+        boolean found = false;
+        try {
+            Object sf = null;
+            try {
+                Class<?> sm = Class.forName("android.os.ServiceManager");
+                sf = sm.getMethod("getService", String.class).invoke(null, "SurfaceFlinger");
+            } catch (Throwable t) {
+                XposedBridge.log(TAG + " freeDeepSF " + tag + " svcErr=" + t);
+            }
+            if (sf == null) {
+                XposedBridge.log(TAG + " freeDeepSF " + tag + " SF_SERVICE_NULL");
+                return;
+            }
+            java.io.FileOutputStream fos = new java.io.FileOutputStream(f);
+            try {
+                sf.getClass().getMethod("dump", java.io.FileDescriptor.class, String[].class)
+                        .invoke(sf, fos.getFD(), new String[]{});
+                fos.flush();
+            } finally {
+                try { fos.close(); } catch (Throwable ignored) { }
+            }
+            long dumpMs = SystemClock.elapsedRealtime() - t0;
+            long size = f.length();
+            java.io.BufferedReader br = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(new java.io.FileInputStream(f), "UTF-8"), 8192);
+            boolean in = false;
+            String line;
+            while ((line = br.readLine()) != null) {
+                boolean isLayer = line.contains("Layer 0x") || line.contains("Layer [");
+                if (!in) {
+                    if (isLayer && (line.contains("flexible.anim.mask") || line.contains("[" + layerId + "]"))) {
+                        in = true;
+                        found = true;
+                        sb.append(line.trim());
+                    }
+                } else {
+                    if (isLayer) break;
+                    if (sb.length() > 1400) break;
+                    if (sfKeep(line)) sb.append(" | ").append(line.trim());
+                }
+            }
+            try { br.close(); } catch (Throwable ignored) { }
+            XposedBridge.log(TAG + " freeDeepSF " + tag + " layerId=" + layerId
+                    + " dumpMs=" + dumpMs + " size=" + size
+                    + " ms=" + (SystemClock.elapsedRealtime() - t0)
+                    + " " + (found ? sb.toString() : "NOT_FOUND"));
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + " freeDeepSF " + tag + " err=" + t);
+        } finally {
+            try { if (f.exists()) f.delete(); } catch (Throwable ignored) { }
+        }
+    }
+
+    private static boolean sfKeep(String s) {
+        return s.contains("bounds=") || s.contains("croppedBufferSize")
+                || s.contains("geomCrop") || s.contains("geomLayerBounds")
+                || s.contains("shadowLength") || s.contains("blend=")
+                || s.contains("color=") || s.contains("isVisible=")
+                || s.contains("cornerRadius=") || s.contains("smoothCorner")
+                || s.contains("corner radius") || s.contains("radius=")
+                || s.contains("EffectLayer") || s.contains("fx=")
+                || s.contains("parent") || s.contains(" z=") || s.contains("flags")
+                || s.contains("isOpaque") || s.contains("ownerPid") || s.contains("frame=");
+    }
+
+    private static Object holder(Object h, String getter) {
+        try {
+            return XposedHelpers.callMethod(h, getter);
+        } catch (Throwable t) {
+            return "?";
+        }
+    }
+
+    private static String scDesc(Object sc) {
+        if (sc == null) return "null";
+        String n = scName(sc);
+        String v;
+        try {
+            Object ok = XposedHelpers.callMethod(sc, "isValid");
+            v = Boolean.TRUE.equals(ok) ? "ok" : "dead";
+        } catch (Throwable t) {
+            v = "?";
+        }
+        return n + "[" + v + "]";
     }
 
     private static String desc(Object sc) {

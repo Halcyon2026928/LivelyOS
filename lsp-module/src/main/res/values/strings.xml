@@ -27,6 +27,7 @@
     <string name="lively_hours">%1$d 小时</string>
     <string name="lively_unlimited">不限</string>
     <string name="clear_kill_process_title">清除改为清除应用进程</string>
+    <string name="clear_lively_notif_title">清除灵动窗口所有通知</string>
 
     <string name="group_task_card">堆叠后台</string>
     <string name="group_task_card_desc">优化后台卡片显示</string>
@@ -96,7 +97,7 @@
     <string name="home_probe_desc">打开后启动全部探针，关闭则所有探针静默</string>
     <string name="home_probe_on">已开启抓取，探针开始记录</string>
     <string name="home_probe_off">已关闭抓取，探针全部静默</string>
-    <string name="home_version_placeholder">v5.0.3</string>
+    <string name="home_version_placeholder">v5.0.8</string>
     <string name="home_mount_apk">模块 APK</string>
     <string name="mount_summary_checking">检测中…</string>
     <string name="mount_summary_ok">全部正常</string>

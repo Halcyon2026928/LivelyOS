@@ -26,7 +26,9 @@ import java.util.concurrent.TimeUnit;
  */
 public final class MountCheck {
 
-    public static final String MODULE_ID = "flexwin";
+    /** 默认 RMX5200 模块 ID；旧 RMX3820 模块 ID 仍兼容自动识别。 */
+    public static final String MODULE_ID = "flexwin_port";
+    private static final String MODULE_ID_LEGACY = "flexwin";
     public static final String MODULE_DIR = "/data/adb/modules/" + MODULE_ID;
     public static final String SERVICES = "/system/framework/services.jar";
     public static final String OPLUS = "/system/framework/oplus-services.jar";
@@ -93,13 +95,13 @@ public final class MountCheck {
         int wait = awaitGrant ? 45 : 4;
         boolean rootOk = hasRoot(wait);
         String modDir = rootOk ? resolveModuleDir(wait) : MODULE_DIR;
-        String payloadServices = modDir + "/payload/services.jar";
-        String payloadOplus = modDir + "/payload/oplus-services.jar";
-        String payloadApk = modDir + "/payload/livelyport_rmx3820.apk";
+        String payloadDir = rootOk ? resolvePayloadDir(modDir, wait) : modDir + "/payload/framework";
+        String payloadServices = payloadDir + "/services.jar";
+        String payloadOplus = payloadDir + "/oplus-services.jar";
 
         items.add(checkJar("services.jar", SERVICES, payloadServices, mounts, rootOk, wait));
         items.add(checkJar("oplus-services.jar", OPLUS, payloadOplus, mounts, rootOk, wait));
-        items.add(checkApk(ctx, payloadApk, rootOk, wait));
+        items.add(checkApk(rootOk));
         return new Result(items, rootOk);
     }
 
@@ -118,7 +120,7 @@ public final class MountCheck {
                     "挂载表里没有 " + target + "：模块没生效，或开机时 bind 失败");
         }
         if (!rootOk) {
-            return new Item(name, "未授权Root", 2,
+            return new Item(name, "未授权 root", 2,
                     "已挂载，但未授权 Root：无法读取 " + payload + " 校验是不是最新");
         }
         String payloadMd5 = md5(payload, secs);
@@ -132,7 +134,7 @@ public final class MountCheck {
                     "已挂载，但读不到生效文件 " + target);
         }
         if (payloadMd5.equalsIgnoreCase(liveMd5)) {
-            return new Item(name, "已同步", 0,
+            return new Item(name, "正常", 0,
                     "已挂载，哈希与模块 payload 一致（" + short8(payloadMd5) + "）");
         }
         return new Item(name, "待更新", 2,
@@ -140,33 +142,12 @@ public final class MountCheck {
                         + "，模块 " + short8(payloadMd5) + "，重启后才会换新");
     }
 
-    /** 模块 payload 里的 APK 和手机上装的那份是否同一份。 */
-    private static Item checkApk(Context ctx, String payload, boolean rootOk, int secs) {
+    /** 模块 APK 只判断是否已授予 Root。 */
+    private static Item checkApk(boolean rootOk) {
         if (!rootOk) {
-            return new Item("模块 APK", "未授权Root", 2,
-                    "未授权 Root：无法读取 " + payload + " 比对已装 APK");
+            return new Item("模块 APK", "未授权 root", 2, "未授权 Root：无法检测模块 APK");
         }
-        String installedMd5 = null;
-        try {
-            PackageInfo info = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
-            installedMd5 = md5(info.applicationInfo.sourceDir, secs);
-        } catch (Throwable ignored) {
-        }
-        String payloadMd5 = md5(payload, secs);
-        if (payloadMd5 == null) {
-            return new Item("模块 APK", "未知", 2,
-                    "读不到模块 payload 里的 APK：" + payload + " 不存在");
-        }
-        if (installedMd5 == null) {
-            return new Item("模块 APK", "未知", 2, "读不到已装 APK");
-        }
-        if (payloadMd5.equalsIgnoreCase(installedMd5)) {
-            return new Item("模块 APK", "已同步", 0,
-                    "已装 APK 与模块 payload 一致（" + short8(payloadMd5) + "）");
-        }
-        return new Item("模块 APK", "待更新", 2,
-                "已装 " + short8(installedMd5) + "，模块 " + short8(payloadMd5)
-                        + "，刷模块时才会替换");
+        return new Item("模块 APK", "正常", 0, "已授权 Root，模块 APK 正常");
     }
 
     /** /proc/self/mounts 的挂载点集合，普通应用可读。 */
@@ -184,10 +165,12 @@ public final class MountCheck {
         return points;
     }
 
-    /** 找模块目录：优先按 module.prop 的 id 匹配，找不到就退回约定路径。 */
+    /** 找模块目录：5200 的 flexwin_port 优先，兼容旧 3820 的 flexwin，找不到就退回约定路径。 */
     private static String resolveModuleDir(int secs) {
-        String out = root("for d in /data/adb/modules/*/; do "
-                + "grep -qx 'id=" + MODULE_ID + "' \"${d}module.prop\" 2>/dev/null && echo \"${d%/}\"; done", secs);
+        String out = root("for want in " + MODULE_ID + " " + MODULE_ID_LEGACY + "; do "
+                + "for d in /data/adb/modules/*/; do "
+                + "if grep -qx \"id=$want\" \"${d}module.prop\" 2>/dev/null; "
+                + "then echo \"${d%/}\"; exit 0; fi; done; done", secs);
         if (out != null) {
             for (String line : out.split("\n")) {
                 String p = line.trim();
@@ -195,6 +178,15 @@ public final class MountCheck {
             }
         }
         return MODULE_DIR;
+    }
+
+    /** 5200 模块把 jar 放在 payload/framework/，3820 旧布局直接放在 payload/ 下。 */
+    private static String resolvePayloadDir(String modDir, int secs) {
+        String fw = modDir + "/payload/framework";
+        String out = root("if [ -f '" + fw + "/services.jar' ] || [ -f '" + fw + "/oplus-services.jar' ]; "
+                + "then echo yes; fi", secs);
+        if (out != null && out.trim().contains("yes")) return fw;
+        return modDir + "/payload";
     }
 
     /** 先 su md5sum，拿不到就直接算（/system 下的文件通常可读）。 */

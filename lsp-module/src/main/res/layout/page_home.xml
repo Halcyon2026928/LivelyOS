@@ -175,6 +175,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
+                android:baselineAligned="false"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:paddingTop="8dp"
@@ -185,7 +186,7 @@
                     android:layout_width="14dp"
                     android:layout_height="14dp"
                     android:contentDescription="@string/home_mount_mounted"
-                    android:src="@drawable/ic_check_circle"
+                    android:src="@drawable/ic_mount_circle"
                     android:tint="?attr/fwAccent" />
 
                 <TextView
@@ -193,6 +194,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
                     android:layout_weight="1"
+                    android:includeFontPadding="false"
                     android:text="services.jar"
                     android:textColor="?attr/fwTextPrimary"
                     android:textSize="13sp" />
@@ -209,6 +211,7 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:baselineAligned="false"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:paddingTop="8dp"
@@ -219,7 +222,7 @@
                     android:layout_width="14dp"
                     android:layout_height="14dp"
                     android:contentDescription="@string/home_mount_mounted"
-                    android:src="@drawable/ic_check_circle"
+                    android:src="@drawable/ic_mount_circle"
                     android:tint="?attr/fwAccent" />
 
                 <TextView
@@ -227,6 +230,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
                     android:layout_weight="1"
+                    android:includeFontPadding="false"
                     android:text="oplus-services.jar"
                     android:textColor="?attr/fwTextPrimary"
                     android:textSize="13sp" />
@@ -243,6 +247,7 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:baselineAligned="false"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:paddingTop="8dp"
@@ -253,7 +258,7 @@
                     android:layout_width="14dp"
                     android:layout_height="14dp"
                     android:contentDescription="@string/home_mount_synced"
-                    android:src="@drawable/ic_check_circle"
+                    android:src="@drawable/ic_mount_circle"
                     android:tint="?attr/fwAccent" />
 
                 <TextView
@@ -261,6 +266,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
                     android:layout_weight="1"
+                    android:includeFontPadding="false"
                     android:text="@string/home_mount_apk"
                     android:textColor="?attr/fwTextPrimary"
                     android:textSize="13sp" />

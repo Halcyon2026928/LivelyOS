@@ -27,6 +27,7 @@
     <string name="lively_hours">%1$d h</string>
     <string name="lively_unlimited">No limit</string>
     <string name="clear_kill_process_title">Clear also kills the app process</string>
+    <string name="clear_lively_notif_title">Clear all Lively window notifications</string>
 
     <string name="group_task_card">Stacked recents</string>
     <string name="group_task_card_desc">Improve the recents card display</string>
@@ -92,7 +93,7 @@
     <string name="home_section_log">Export logs</string>
     <string name="home_log_desc">Export LSPosed and system logs for troubleshooting</string>
     <string name="home_log_action">Export</string>
-    <string name="home_version_placeholder">v5.0.3</string>
+    <string name="home_version_placeholder">v5.0.8</string>
     <string name="home_mount_apk">Module APK</string>
     <string name="mount_summary_checking">Checking…</string>
     <string name="mount_summary_ok">All good</string>

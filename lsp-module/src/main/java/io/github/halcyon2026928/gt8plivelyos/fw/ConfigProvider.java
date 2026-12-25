@@ -57,24 +57,31 @@ public class ConfigProvider extends ContentProvider {
         SharedPreferences prefs = ModulePrefs.get(getContext());
         MatrixCursor c = new MatrixCursor(new String[]{"key", "value"});
         c.addRow(new Object[]{SettingsActivity.KEY_HIDE_BOTTOM_BAR,
-                prefs.getBoolean(SettingsActivity.KEY_HIDE_BOTTOM_BAR, true) ? 1 : 0});
+                prefs.getBoolean(SettingsActivity.KEY_HIDE_BOTTOM_BAR, false) ? 1 : 0});
         c.addRow(new Object[]{SettingsActivity.KEY_HIDE_THREE_DOT,
-                prefs.getBoolean(SettingsActivity.KEY_HIDE_THREE_DOT, true) ? 1 : 0});
+                prefs.getBoolean(SettingsActivity.KEY_HIDE_THREE_DOT, false) ? 1 : 0});
         c.addRow(new Object[]{SettingsActivity.KEY_FIRST_DRAG_DOCK,
-                prefs.getBoolean(SettingsActivity.KEY_FIRST_DRAG_DOCK, true) ? 1 : 0});
+                prefs.getBoolean(SettingsActivity.KEY_FIRST_DRAG_DOCK, false) ? 1 : 0});
         c.addRow(new Object[]{SettingsActivity.KEY_LIVELY_UNLOCK_COUNT,
-                prefs.getBoolean(SettingsActivity.KEY_LIVELY_UNLOCK_COUNT, true) ? 1 : 0});
+                prefs.getBoolean(SettingsActivity.KEY_LIVELY_UNLOCK_COUNT, false) ? 1 : 0});
         c.addRow(new Object[]{SettingsActivity.KEY_LIVELY_HOURS,
                 prefs.getInt(SettingsActivity.KEY_LIVELY_HOURS, 1)});
         c.addRow(new Object[]{SettingsActivity.KEY_CLEAR_KILL_PROCESS,
                 prefs.getBoolean(SettingsActivity.KEY_CLEAR_KILL_PROCESS, false) ? 1 : 0});
+        c.addRow(new Object[]{SettingsActivity.KEY_CLEAR_LIVELY_NOTIF,
+                prefs.getBoolean(SettingsActivity.KEY_CLEAR_LIVELY_NOTIF, false) ? 1 : 0});
         c.addRow(new Object[]{SettingsActivity.KEY_CARD_COVER,
-                prefs.getBoolean(SettingsActivity.KEY_CARD_COVER, true) ? 1 : 0});
+                prefs.getBoolean(SettingsActivity.KEY_CARD_COVER, false) ? 1 : 0});
         // 卡片显示方式（0 裁剪 / 1 启动页 / 2 官方）：Launcher 侧真正读的是这一行，
         // 下面那个布尔是给 system_server 旧通道做兼容。
         int displayMode = SettingsActivity.readDisplayMode(prefs);
         c.addRow(new Object[]{SettingsActivity.KEY_DISPLAY_MODE, displayMode});
         c.addRow(new Object[]{SettingsActivity.KEY_ICON_PAGE, displayMode == SettingsActivity.MODE_SPLASH ? 1 : 0});
+        int themeMode = prefs.getInt(SettingsActivity.KEY_THEME_MODE, SettingsActivity.THEME_FOLLOW_SYSTEM);
+        if (themeMode != SettingsActivity.THEME_LIGHT && themeMode != SettingsActivity.THEME_DARK) {
+            themeMode = SettingsActivity.THEME_FOLLOW_SYSTEM;
+        }
+        c.addRow(new Object[]{SettingsActivity.KEY_THEME_MODE, themeMode});
         // 被查询即顺手推一份落盘：system_server 里那份文件是开机恢复的唯一来源，
         // 这样即便用户改完设置就直接关掉 app，下次开机也能拿到最新的值。
         SettingsActivity.pushSettings(getContext());

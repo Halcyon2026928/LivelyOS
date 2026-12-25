@@ -38,15 +38,22 @@ public final class LogExport {
             put(zip, "设置.txt", settings(context));
             put(zip, "挂载.txt", mounts(root));
             put(zip, "应用日志.txt", ownLogcat());
-            String lspd = rootShell("for f in $(ls -t /data/adb/lspd/log/*.log 2>/dev/null | head -4); do "
-                    + "echo \"== $f\"; tail -n 3000 \"$f\"; done", 15);
-            if (lspd != null) put(zip, "LSPosed.txt", lspd);
+            String lspd = rootShell("for f in $(ls -t /data/adb/lspd/log/modules_*.log 2>/dev/null | head -2); do "
+                    + "echo; echo \"== $f\"; tail -n 3000 \"$f\"; done; "
+                    + "for f in $(ls -t /data/adb/lspd/log/verbose_*.log 2>/dev/null | head -1); do "
+                    + "echo; echo \"== $f\"; tail -n 2000 \"$f\"; done", 20);
+            if (lspd != null) put(zip, "LSPosed日志.txt", lspd);
             String logcat = rootShell("logcat -d -b main,system,crash -t 20000", 20);
             if (logcat != null) put(zip, "logcat.txt", logcat);
-            String moduleLog = rootShell("for f in /data/adb/flexwin/*.log /data/adb/modules/flexwin/*.log; do "
-                    + "[ -f \"$f\" ] && { echo \"== $f\"; tail -n 1500 \"$f\"; }; done", 15);
-            if (moduleLog != null) put(zip, "模块日志.txt", moduleLog);
-            String props = rootShell("cat /data/adb/modules/flexwin/module.prop 2>/dev/null", 8);
+            String probeLog = rootShell("for f in /data/adb/flexwin_port/probe.log /data/adb/flexwin_port/boot.log; do "
+                    + "[ -f \"$f\" ] && { echo; echo \"== $f\"; tail -n 2000 \"$f\"; }; done; "
+                    + "for f in $(ls -t /data/adb/flexwin_port/logs/live.log* 2>/dev/null | head -2); do "
+                    + "echo; echo \"== $f\"; tail -n 1500 \"$f\"; done; "
+                    + "for f in /data/adb/flexwin/*.log /data/adb/modules/flexwin/*.log; do "
+                    + "[ -f \"$f\" ] && { echo; echo \"== $f\"; tail -n 1500 \"$f\"; }; done", 20);
+            if (probeLog != null) put(zip, "探针日志.txt", probeLog);
+            String props = rootShell("for f in /data/adb/modules/flexwin_port/module.prop /data/adb/modules/flexwin/module.prop; do "
+                    + "[ -f \"$f\" ] && { echo; echo \"== $f\"; cat \"$f\"; }; done", 8);
             if (props != null) put(zip, "模块信息.txt", props);
         }
     }

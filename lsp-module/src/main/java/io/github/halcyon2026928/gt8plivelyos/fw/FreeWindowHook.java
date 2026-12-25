@@ -1,6 +1,8 @@
 package io.github.halcyon2026928.gt8plivelyos.fw;
 
 import android.content.Context;
+import android.content.res.Configuration;
+import android.content.res.Resources;
 import android.database.Cursor;
 import android.graphics.Rect;
 import android.graphics.Region;
@@ -38,24 +40,39 @@ public class FreeWindowHook implements IXposedHookLoadPackage {
     private static final String KEY_LIVELY_UNLOCK_COUNT = "lively_unlock_count";
     /** 清除改为清除应用进程（官方清除只把任务退到后台冻结）。 */
     private static final String KEY_CLEAR_KILL_PROCESS = "clear_kill_process";
+    /** 清除灵动窗口所有通知：开启后灵动窗口通知一律不显示，并清掉已有通知。 */
+    private static final String KEY_CLEAR_LIVELY_NOTIF = "clear_lively_notification";
     /** 抓取日志：打开后所有探针（LivelyProbeHook）才开始打日志，关闭则全部静默。 */
     private static final String KEY_PROBE_CAPTURE = "probe_capture";
+    /** 设置页主题模式：0=跟随系统，1=浅色，2=深色；灵动窗口取色同步使用。 */
+    private static final String KEY_THEME_MODE = "theme_mode";
+    private static final int THEME_FOLLOW_SYSTEM = 0;
+    private static final int THEME_LIGHT = 1;
+    private static final int THEME_DARK = 2;
     /** 后台运行的 应用个数 上限（官方硬编码 2，这里放到 12）。 */
     private static final int LIVELY_COUNT_LIMIT = 12;
     /** 设为 true 时会把 FlexibleTaskCaptionView 的完整视图树打印到 Xposed 日志，便于在真机上确认三点按钮的确切 id。 */
     private static final boolean DUMP_CAPTION_TREE = false;
 
-    private boolean hideBottomBar = true;
-    private boolean hideThreeDot = true;
-    private boolean firstDragToDock = true;
+    private boolean hideBottomBar = false;
+    private boolean hideThreeDot = false;
+    private boolean firstDragToDock = false;
     /** 后台运行时长（小时）；1 = 官方原逻辑，0 = 不限。 */
     private int livelyHours = 1;
-    private boolean livelyUnlockCount = true;
+    private boolean livelyUnlockCount = false;
     /** 清除时是否把卡片应用的进程一并杀掉（默认关，走官方只冻结后台）。 */
     private boolean clearKillProcess = false;
+    /** 清除灵动窗口所有通知开关（默认关）。 */
+    private boolean clearLivelyNotif = false;
+    /** LivelyNotificationHelper 实例和发过通知的 taskId，用于开启开关时清掉旧通知。 */
+    private static volatile Object sNotifyHelper;
+    private static final java.util.Set<Integer> sNotifiedTaskIds =
+            java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<Integer, Boolean>());
     /** 抓取日志开关（默认关）：关着时所有探针只挂不做任何反射和日志，基本零开销。 */
     private boolean probeCapture = false;
     private static volatile boolean sProbeCapture = false;
+    /** 设置页主题模式（0 跟随系统 / 1 浅色 / 2 深色），供灵动窗口取色钩子读取。 */
+    private volatile int themeMode = THEME_FOLLOW_SYSTEM;
 
     /** 探针总开关：探针回调每次进来先读这个静态值，关着直接返回。 */
     static boolean probeCaptureEnabled() {
@@ -183,6 +200,10 @@ public class FreeWindowHook implements IXposedHookLoadPackage {
                 livelyUnlockCount = value == 1;
             } else if (KEY_CLEAR_KILL_PROCESS.equals(key)) {
                 clearKillProcess = value == 1;
+            } else if (KEY_CLEAR_LIVELY_NOTIF.equals(key)) {
+                setClearLivelyNotif(value == 1);
+            } else if (KEY_THEME_MODE.equals(key)) {
+                themeMode = value == THEME_LIGHT || value == THEME_DARK ? value : THEME_FOLLOW_SYSTEM;
             }
         }
         configLoaded = true;
@@ -217,14 +238,17 @@ public class FreeWindowHook implements IXposedHookLoadPackage {
                         + hideBottomBar + " hideThreeDot=" + hideThreeDot);
                 return;
             }
-            hideBottomBar = prefs.getBoolean(KEY_HIDE_BOTTOM_BAR, true);
-            hideThreeDot = prefs.getBoolean(KEY_HIDE_THREE_DOT, true);
-            firstDragToDock = prefs.getBoolean(KEY_FIRST_DRAG_DOCK, true);
+            hideBottomBar = prefs.getBoolean(KEY_HIDE_BOTTOM_BAR, false);
+            hideThreeDot = prefs.getBoolean(KEY_HIDE_THREE_DOT, false);
+            firstDragToDock = prefs.getBoolean(KEY_FIRST_DRAG_DOCK, false);
             livelyHours = clampHours(prefs.getInt(KEY_LIVELY_HOURS, 1));
-            livelyUnlockCount = prefs.getBoolean(KEY_LIVELY_UNLOCK_COUNT, true);
+            livelyUnlockCount = prefs.getBoolean(KEY_LIVELY_UNLOCK_COUNT, false);
             clearKillProcess = prefs.getBoolean(KEY_CLEAR_KILL_PROCESS, false);
+            setClearLivelyNotif(prefs.getBoolean(KEY_CLEAR_LIVELY_NOTIF, false));
             probeCapture = prefs.getBoolean(KEY_PROBE_CAPTURE, false);
             sProbeCapture = probeCapture;
+            int tm = prefs.getInt(KEY_THEME_MODE, THEME_FOLLOW_SYSTEM);
+            themeMode = tm == THEME_LIGHT || tm == THEME_DARK ? tm : THEME_FOLLOW_SYSTEM;
             configLoaded = true;
             bootstrapStoreOnce();
             XposedBridge.log(TAG + " config(xprefs readable=" + prefs.getFile().canRead()
@@ -248,8 +272,11 @@ public class FreeWindowHook implements IXposedHookLoadPackage {
         livelyHours = clampHours(intOf(map, KEY_LIVELY_HOURS, livelyHours));
         livelyUnlockCount = boolOf(map, KEY_LIVELY_UNLOCK_COUNT, livelyUnlockCount);
         clearKillProcess = boolOf(map, KEY_CLEAR_KILL_PROCESS, clearKillProcess);
+        setClearLivelyNotif(boolOf(map, KEY_CLEAR_LIVELY_NOTIF, clearLivelyNotif));
         probeCapture = boolOf(map, KEY_PROBE_CAPTURE, probeCapture);
         sProbeCapture = probeCapture;
+        int tm = intOf(map, KEY_THEME_MODE, themeMode);
+        themeMode = tm == THEME_LIGHT || tm == THEME_DARK ? tm : THEME_FOLLOW_SYSTEM;
         configLoaded = true;
         XposedBridge.log(TAG + " config(store) -> hideBottomBar=" + hideBottomBar
                 + " hideThreeDot=" + hideThreeDot + " firstDragToDock=" + firstDragToDock
@@ -268,7 +295,9 @@ public class FreeWindowHook implements IXposedHookLoadPackage {
         map.put(KEY_LIVELY_HOURS, String.valueOf(livelyHours));
         map.put(KEY_LIVELY_UNLOCK_COUNT, String.valueOf(livelyUnlockCount));
         map.put(KEY_CLEAR_KILL_PROCESS, String.valueOf(clearKillProcess));
+        map.put(KEY_CLEAR_LIVELY_NOTIF, String.valueOf(clearLivelyNotif));
         map.put(KEY_PROBE_CAPTURE, String.valueOf(probeCapture));
+        map.put(KEY_THEME_MODE, String.valueOf(themeMode));
         return map;
     }
 
@@ -386,8 +415,134 @@ public class FreeWindowHook implements IXposedHookLoadPackage {
         hookLimitMaxFloatNum(lpparam.classLoader);
         // 清除改为清除应用进程（参考 freewindow 的 clearAllDockApps 口径）
         hookClearToKillProcess(lpparam.classLoader);
+        // 清除灵动窗口所有通知
+        hookClearLivelyNotifications(lpparam.classLoader);
+        // 设置页主题模式同步到灵动窗口取色
+        hookLivelyTheme(lpparam.classLoader);
         // 临时取证：动画入口调用栈（定位坞窗展开时球回半隐的调用源）
         hookAnimTrace(lpparam.classLoader);
+    }
+
+    // ==================== 灵动窗口：清除所有通知 ====================
+
+    private void hookClearLivelyNotifications(ClassLoader cl) {
+        try {
+            Class<?> helper = XposedHelpers.findClass(
+                    "com.android.server.wm.floathandle.LivelyNotificationHelper", cl);
+            XposedHelpers.findAndHookMethod(helper, "sendNotification",
+                    String.class, boolean.class, int.class, new XC_MethodHook() {
+                        @Override
+                        protected void beforeHookedMethod(MethodHookParam param) {
+                            try {
+                                sNotifyHelper = param.thisObject;
+                                int taskId = (Integer) param.args[2];
+                                sNotifiedTaskIds.add(taskId);
+                                if (!clearLivelyNotif) return;
+                                XposedHelpers.callMethod(param.thisObject, "cancelNotification", taskId);
+                                Object appName = param.args[0];
+                                java.util.ArrayList list = (java.util.ArrayList)
+                                        XposedHelpers.getObjectField(param.thisObject, "mNotifyList");
+                                if (list != null) {
+                                    if ((Boolean) param.args[1]) list.add(appName);
+                                    else list.remove(appName);
+                                }
+                                param.setResult(null);
+                            } catch (Throwable t) {
+                                XposedBridge.log(TAG + " lively notif hook error: " + t.getMessage());
+                            }
+                        }
+                    });
+            XposedBridge.log(TAG + " LivelyNotificationHelper.sendNotification hook success");
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + " hook LivelyNotificationHelper failed: " + t.getMessage());
+        }
+    }
+
+    private void setClearLivelyNotif(boolean value) {
+        boolean was = clearLivelyNotif;
+        clearLivelyNotif = value;
+        if (value && !was) cancelAllLivelyNotifications();
+    }
+
+    private static void cancelAllLivelyNotifications() {
+        Object helper = sNotifyHelper;
+        if (helper == null) return;
+        for (Integer id : new java.util.ArrayList<Integer>(sNotifiedTaskIds)) {
+            try {
+                XposedHelpers.callMethod(helper, "cancelNotification", id.intValue());
+            } catch (Throwable t) {
+                XposedBridge.log(TAG + " cancel lively notif " + id + " failed: " + t.getMessage());
+            }
+        }
+    }
+
+    // ==================== 灵动窗口：设置页主题模式同步取色 ====================
+
+    /**
+     * 设置页主题三种模式（跟随系统 / 浅色 / 深色）同步到灵动窗口：
+     * LivelyUi.isNight 是所有灵动取色的日夜判断入口；LivelyRes.res 返回的资源包
+     * 负责解析日/夜颜色资源，这里把它的 Configuration.uiMode 同步成选定模式。
+     */
+    private void hookLivelyTheme(ClassLoader cl) {
+        try {
+            Class<?> ui = XposedHelpers.findClass(
+                    "com.android.server.wm.floathandle.LivelyUi", cl);
+            XposedHelpers.findAndHookMethod(ui, "isNight", Context.class, new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    try {
+                        int mode = themeMode;
+                        if (mode == THEME_LIGHT) param.setResult(Boolean.FALSE);
+                        else if (mode == THEME_DARK) param.setResult(Boolean.TRUE);
+                    } catch (Throwable t) {
+                        XposedBridge.log(TAG + " LivelyUi.isNight hook error: " + t.getMessage());
+                    }
+                }
+            });
+            XposedBridge.log(TAG + " LivelyUi.isNight theme hook success");
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + " hook LivelyUi.isNight failed: " + t.getMessage());
+        }
+
+        try {
+            Class<?> resCls = XposedHelpers.findClass(
+                    "com.android.server.wm.floathandle.LivelyRes", cl);
+            XposedHelpers.findAndHookMethod(resCls, "res", Context.class, new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    try {
+                        Object rObj = param.getResult();
+                        if (!(rObj instanceof Resources)) return;
+                        Resources r = (Resources) rObj;
+                        int mode = themeMode;
+                        int wantUi;
+                        if (mode == THEME_LIGHT) {
+                            wantUi = Configuration.UI_MODE_NIGHT_NO;
+                        } else if (mode == THEME_DARK) {
+                            wantUi = Configuration.UI_MODE_NIGHT_YES;
+                        } else {
+                            Context c = param.args[0] instanceof Context
+                                    ? (Context) param.args[0] : null;
+                            if (c == null) return;
+                            wantUi = c.getResources().getConfiguration().uiMode;
+                        }
+                        Configuration cur = r.getConfiguration();
+                        int wantBits = wantUi & Configuration.UI_MODE_NIGHT_MASK;
+                        if ((cur.uiMode & Configuration.UI_MODE_NIGHT_MASK) != wantBits) {
+                            Configuration next = new Configuration(cur);
+                            next.uiMode = (next.uiMode & ~Configuration.UI_MODE_NIGHT_MASK)
+                                    | wantBits;
+                            r.updateConfiguration(next, r.getDisplayMetrics());
+                        }
+                    } catch (Throwable t) {
+                        XposedBridge.log(TAG + " LivelyRes.res theme hook error: " + t.getMessage());
+                    }
+                }
+            });
+            XposedBridge.log(TAG + " LivelyRes.res theme hook success");
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + " hook LivelyRes.res failed: " + t.getMessage());
+        }
     }
 
     // ==================== 灵动窗口：清除改为清除应用进程 ====================

@@ -40,7 +40,17 @@ public final class CardCoverHook {
 
     private static final String TAG = "[卡片封面]";
 
-    private static volatile boolean enabled = true;
+    /**
+     * 重算缩略图矩阵的方法名。
+     *
+     * <p>ColorOS 17（RMX5200）桌面经过 R8 混淆，{@code TaskThumbnailView} 改名为
+     * {@code com.android.quickstep.views.b}，原 {@code updateThumbnailMatrix} 变成
+     * {@code OplusTaskThumbnailViewImpl.i()V}；旧版 3820 仍是原名。安装时按实际命中的
+     * 方法名记录，还原时调用同一个。</p>
+     */
+    private static volatile String sMatrixMethodName = "updateThumbnailMatrix";
+
+    private static volatile boolean enabled = false;
     private static XSharedPreferences prefs;
 
     /**
@@ -100,20 +110,44 @@ public final class CardCoverHook {
         // 配置改由独立后台线程轮询：绘制路径上不再做任何文件/provider IO。
         startConfigPoll();
         try {
-            Class<?> ttv = XposedHelpers.findClass(
+            XC_MethodHook matrixHook = new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    try {
+                        applyCover(param.thisObject);
+                    } catch (Throwable t) {
+                        XposedBridge.log(TAG + " applyCover error: " + t);
+                    }
+                }
+            };
+            // ColorOS 17 / RMX5200：桌面 R8 混淆，TaskThumbnailView 改名为 b，
+            // updateThumbnailMatrix 改名为 OplusTaskThumbnailViewImpl.i()V。
+            // 优先兼容旧符号（RMX3820），找不到再挂 C17 混淆后的实际实现。
+            boolean matrixHooked = false;
+            Class<?> ttv = XposedHelpers.findClassIfExists(
                     "com.android.quickstep.views.TaskThumbnailView", cl);
-            XposedHelpers.findAndHookMethod(ttv, "updateThumbnailMatrix",
-                    new XC_MethodHook() {
-                        @Override
-                        protected void afterHookedMethod(MethodHookParam param) {
-                            try {
-                                applyCover(param.thisObject);
-                            } catch (Throwable t) {
-                                XposedBridge.log(TAG + " applyCover error: " + t);
-                            }
-                        }
-                    });
-            XposedBridge.log(TAG + " updateThumbnailMatrix hook success");
+            if (ttv != null) {
+                try {
+                    XposedHelpers.findAndHookMethod(ttv, "updateThumbnailMatrix", matrixHook);
+                    sMatrixMethodName = "updateThumbnailMatrix";
+                    matrixHooked = true;
+                    XposedBridge.log(TAG + " updateThumbnailMatrix hook success");
+                } catch (Throwable t) {
+                    XposedBridge.log(TAG + " legacy matrix hook failed: " + t);
+                }
+            }
+            Class<?> impl = XposedHelpers.findClassIfExists(
+                    "com.android.quickstep.views.OplusTaskThumbnailViewImpl", cl);
+            if (!matrixHooked) {
+                if (impl == null) {
+                    throw new ClassNotFoundException(
+                            "OplusTaskThumbnailViewImpl not found (C17 obfuscated)");
+                }
+                // 基类 b 里 i()V 是抽象方法，真正执行在子类 OplusTaskThumbnailViewImpl.i()V。
+                XposedHelpers.findAndHookMethod(impl, "i", matrixHook);
+                sMatrixMethodName = "i";
+                XposedBridge.log(TAG + " C17 matrix hook success: OplusTaskThumbnailViewImpl.i()V");
+            }
 
             // 真正绘制走子类 OplusTaskThumbnailViewImpl（覆写了 onDraw/drawOnCanvas）。
             //
@@ -125,8 +159,9 @@ public final class CardCoverHook {
             //   （那才是干净的 view 局部坐标），after 复位回来再画，画面才不会跟着残留
             //   的 scale/translate 漂移。
             try {
-                Class<?> impl = XposedHelpers.findClass(
-                        "com.android.quickstep.views.OplusTaskThumbnailViewImpl", cl);
+                if (impl == null) {
+                    throw new ClassNotFoundException("OplusTaskThumbnailViewImpl not found");
+                }
                 XposedHelpers.findAndHookMethod(impl, "onDraw",
                         android.graphics.Canvas.class,
                         new XC_MethodHook() {
@@ -244,7 +279,7 @@ public final class CardCoverHook {
                 prefs.reload();
             }
             if (prefs.hasData()) {
-                applyCoverFlag(prefs.getBoolean(KEY_CARD_COVER, true));
+                applyCoverFlag(prefs.getBoolean(KEY_CARD_COVER, false));
                 applyModeFlag(modeOfPrefs(prefs));
             }
         } catch (Throwable ignored) {
@@ -460,7 +495,9 @@ public final class CardCoverHook {
 
         sRestoringCover = true;
         try {
-            XposedHelpers.callMethod(view, "updateThumbnailMatrix");
+            Method restore = findMethod(view, sMatrixMethodName);
+            if (restore == null) throw new NoSuchMethodException(sMatrixMethodName);
+            restore.invoke(view);
             if (willLog()) logLine("cover restored -> official contain");
         } catch (Throwable t) {
             XposedBridge.log(TAG + " restore cover failed: " + t);
@@ -483,18 +520,18 @@ public final class CardCoverHook {
         // 的 after 钩子会把刚算好的 contain 又改回 cover，还原就失效了。
         if (sMode == MODE_OFFICIAL || sRestoringCover || !enabled) return;
 
-        Object shaderObj = getField(view, "mBitmapShader");
-        Object td = getField(view, "mThumbnailData");
+        Object shaderObj = getFieldAny(view, "mBitmapShader", "B");
+        Object td = getFieldAny(view, "mThumbnailData", "A");
         if (!(shaderObj instanceof BitmapShader) || td == null) {
             if (willLog()) logLine("skip: shader/td null shader=" + (shaderObj != null)
                     + " td=" + (td != null));
             return;
         }
 
-        int flexible = getIntField(td, "flexibleWindowMode");
-        int windowing = getIntField(td, "windowingMode");
+        int flexible = flexibleOf(view, td);
+        int windowing = windowingOf(view, td);
 
-        Object bmpObj = getField(td, "thumbnail");
+        Object bmpObj = getFieldAny(td, "thumbnail", "a");
         if (!(bmpObj instanceof Bitmap)) {
             if (willLog()) logLine("skip: thumbnail not bitmap");
             return;
@@ -540,10 +577,11 @@ public final class CardCoverHook {
         ((BitmapShader) shaderObj).setLocalMatrix(m);
 
         // 绘制框钉死为整张卡片：清零 inset、scale=1，防止官方 contain 的缩放/偏移把画面又缩小。
-        Object fp = getField(view, "mFullscreenParams");
+        Object fp = getFieldAny(view, "mFullscreenParams", "y");
         if (fp != null) {
-            setFloatField(fp, "mScale", 1.0f);
-            Object insets = getField(fp, "mCurrentDrawnInsets");
+            // C17：f2b.f = mScale，f2b.d = mCurrentDrawnInsets(RectF)。
+            setFloatFieldAny(fp, 1.0f, "mScale", "f");
+            Object insets = getFieldAny(fp, "mCurrentDrawnInsets", "d");
             if (insets instanceof RectF) {
                 ((RectF) insets).set(0f, 0f, 0f, 0f);
             }
@@ -573,7 +611,7 @@ public final class CardCoverHook {
 
         // 每帧都会走到这里，所以身份信息（taskId / 窗口模式 / 包名）按 view 缓存，
         // 只有快照对象换了才重新反射读取。
-        Object td = getField(view, "mThumbnailData");
+        Object td = getFieldAny(view, "mThumbnailData", "A");
         CardInfo ci = infoOf(view, td);
 
         Object bmpObj = ci.thumb;
@@ -651,7 +689,7 @@ public final class CardCoverHook {
         int vh = measuredHeight(view);
         if (vw <= 0 || vh <= 0) return false;
 
-        Object td = getField(view, "mThumbnailData");
+        Object td = getFieldAny(view, "mThumbnailData", "A");
         CardInfo ci = infoOf(view, td);
         if (ci.windowing != 100 && !(ci.taskId >= 0 && IconTaskMarks.isMarked(ci.taskId))) {
             return false;
@@ -749,15 +787,17 @@ public final class CardCoverHook {
             }
         }
         // 快照对象或缩略图位图变化 = 这张卡换了任务/换了内容，身份信息需要重新解析。
-        Object thumb = td == null ? null : getField(td, "thumbnail");
+        Object thumb = td == null ? null : getFieldAny(td, "thumbnail", "a");
         if (!ci.inited || ci.td != td || ci.thumb != thumb) {
             ci.inited = true;
             ci.td = td;
             ci.thumb = thumb;
             ci.taskId = taskIdOf(view);
             ci.pkg = pkgOf(view);
-            ci.windowing = td == null ? 0 : getIntField(td, "windowingMode");
-            ci.flexible = td == null ? 0 : getIntField(td, "flexibleWindowMode");
+            // C17 把 windowingMode / flexibleWindowMode 从缩略图数据挪到了 Task$TaskKey：
+            // TaskKey.windowingMode 在自身，flexibleWindowMode 在父类 dd7。
+            ci.windowing = windowingOf(view, td);
+            ci.flexible = flexibleOf(view, td);
             ci.clip = null;
             ci.splash = null;
             ci.splashTried = false;
@@ -771,17 +811,19 @@ public final class CardCoverHook {
 
     /** 圆角裁剪路径：命中缓存直接复用，避免每帧 new Path + addRoundRect。 */
     private static Path clipPathOf(Object view, CardInfo ci, int vw, int vh) {
-        float[] radii = getFloatArrayField(view, "mRadius");
+        float[] radii = getFloatArrayFieldAny(view, "mRadius");
         boolean useEight = radii != null && radii.length >= 8 && hasPositive(radii);
         float radius;
         if (useEight) {
             for (int i = 0; i < 8; i++) sRadiiScratch[i] = radii[i] * 0.8f;
             radius = maxOf(sRadiiScratch);
         } else {
-            radius = getFloatField(view, "mCurrentCornerRadius");
+            // C17：OplusTaskThumbnailViewImpl.e1 = mCurrentCornerRadius；
+            // f2b.e = mCurrentDrawnCornerRadius。
+            radius = getFloatFieldAny(view, "mCurrentCornerRadius", "e1");
             if (radius <= 0f) {
-                Object fp = getField(view, "mFullscreenParams");
-                if (fp != null) radius = getFloatField(fp, "mCurrentDrawnCornerRadius");
+                Object fp = getFieldAny(view, "mFullscreenParams", "y");
+                if (fp != null) radius = getFloatFieldAny(fp, "mCurrentDrawnCornerRadius", "e");
             }
             if (radius <= 0f) radius = dp(view, 15f);
             radius *= 0.8f;
@@ -805,10 +847,10 @@ public final class CardCoverHook {
         return p;
     }
 
-    /** 从 TaskThumbnailView.mTask.key 读取 taskId。 */
+    /** 从 TaskThumbnailView.mTask.key 读取 taskId（C17 桌面 mTask 被混淆为 z）。 */
     private static int taskIdOf(Object view) {
         try {
-            Object task = getField(view, "mTask");
+            Object task = getFieldAny(view, "mTask", "z");
             if (task == null) return -1;
             Object key = getField(task, "key");
             if (key == null) return -1;
@@ -816,6 +858,45 @@ public final class CardCoverHook {
         } catch (Throwable t) {
             return -1;
         }
+    }
+
+    /** C17 Task 父类 xc7 上的自由小窗后台标记，对应旧版缩略图数据 windowingMode==100。 */
+    private static boolean isBackgroundFlexible(Object task) {
+        if (task == null) return false;
+        Field f = findField(task, "isBackgroundFlexible");
+        if (f == null) return false;
+        try {
+            return f.getBoolean(task);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /** C17 任务 key（Task$TaskKey 及其父类 dd7）上读窗口模式，旧机型回退到缩略图数据。 */
+    private static int flexibleOf(Object view, Object td) {
+        Object task = getFieldAny(view, "mTask", "z");
+        boolean bg = isBackgroundFlexible(task);
+        Object key = task == null ? null : getField(task, "key");
+        if (key != null && findField(key, "flexibleWindowMode") != null) {
+            int v = getIntField(key, "flexibleWindowMode");
+            // C17 的 TaskKey.flexibleWindowMode 常为 -1，真正的自由小窗标识在
+            // Task.isBackgroundFlexible（oplusExtraBundle 里 task_snapshot_mode==100）。
+            if (v > 0 || !bg) return v;
+        }
+        if (bg) return 2;
+        return td == null ? 0 : getIntField(td, "flexibleWindowMode");
+    }
+
+    private static int windowingOf(Object view, Object td) {
+        Object task = getFieldAny(view, "mTask", "z");
+        // C17：自由小窗后台任务在 Task.isBackgroundFlexible=true；
+        // 旧版这里读缩略图数据里的 windowingMode==100，用于放行启动页绘制。
+        if (isBackgroundFlexible(task)) return 100;
+        Object key = task == null ? null : getField(task, "key");
+        if (key != null && findField(key, "windowingMode") != null) {
+            return getIntField(key, "windowingMode");
+        }
+        return td == null ? 0 : getIntField(td, "windowingMode");
     }
 
     /**
@@ -1249,10 +1330,10 @@ public final class CardCoverHook {
         d.draw(canvas);
     }
 
-    /** 从 TaskThumbnailView.mTask.key 读出包名。 */
+    /** 从 TaskThumbnailView.mTask.key 读出包名（C17 桌面 mTask 被混淆为 z）。 */
     private static String pkgOf(Object view) {
         try {
-            Object task = getField(view, "mTask");
+            Object task = getFieldAny(view, "mTask", "z");
             Object key = task == null ? null : getField(task, "key");
             if (key == null) return null;
             Object intent = getField(key, "baseIntent");
@@ -1319,6 +1400,56 @@ public final class CardCoverHook {
         float m = 0f;
         for (float v : arr) if (v > m) m = v;
         return m;
+    }
+
+    /** 按候选字段名依次查找（新旧两套：旧版 3820 用原名，C17 5200 用 R8 混淆名）。 */
+    private static Object getFieldAny(Object obj, String... names) {
+        for (String name : names) {
+            Field f = findField(obj, name);
+            if (f == null) continue;
+            try {
+                return f.get(obj);
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
+    }
+
+    private static float[] getFloatArrayFieldAny(Object obj, String... names) {
+        for (String name : names) {
+            Field f = findField(obj, name);
+            if (f == null) continue;
+            try {
+                Object v = f.get(obj);
+                if (v instanceof float[]) return (float[]) v;
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
+    }
+
+    private static float getFloatFieldAny(Object obj, String... names) {
+        for (String name : names) {
+            Field f = findField(obj, name);
+            if (f == null) continue;
+            try {
+                return f.getFloat(obj);
+            } catch (Throwable ignored) {
+            }
+        }
+        return 0f;
+    }
+
+    private static void setFloatFieldAny(Object obj, float value, String... names) {
+        for (String name : names) {
+            Field f = findField(obj, name);
+            if (f == null) continue;
+            try {
+                f.setFloat(obj, value);
+                return;
+            } catch (Throwable ignored) {
+            }
+        }
     }
 
     private static float[] getFloatArrayField(Object obj, String name) {

@@ -45,6 +45,8 @@ public class SettingsActivity extends Activity {
     public static final String KEY_LIVELY_UNLOCK_COUNT = "lively_unlock_count";
     /** 清除改为清除应用进程（官方清除只把任务退到后台冻结，开启后直接把卡片应用的进程杀掉）。 */
     public static final String KEY_CLEAR_KILL_PROCESS = "clear_kill_process";
+    /** 清除灵动窗口所有通知：开启后灵动窗口的通知不显示，并清掉已有通知。 */
+    public static final String KEY_CLEAR_LIVELY_NOTIF = "clear_lively_notification";
 
     /** 后台卡片封面铺满：自由小窗快照在最近任务卡片里按 cover 铺满，消除上下黑边。 */
     public static final String KEY_CARD_COVER = io.github.halcyon2026928.gt8plivelyos.card.CardCoverHook.KEY_CARD_COVER;
@@ -77,6 +79,7 @@ public class SettingsActivity extends Activity {
     private Switch firstDragSwitch;
     private Switch livelyCountSwitch;
     private Switch clearKillSwitch;
+    private Switch clearLivelyNotifSwitch;
     private Switch cardCoverSwitch;
     private Switch probeCaptureSwitch;
     private SeekBar livelySeek;
@@ -94,6 +97,9 @@ public class SettingsActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (savedInstanceState != null) {
+            restoreTab = savedInstanceState.getInt(KEY_LAST_TAB, TAB_HOME);
+        }
         final int themeMode = resolveThemeMode();
         final boolean light = isLightOf(themeMode);
         try {
@@ -124,6 +130,7 @@ public class SettingsActivity extends Activity {
         firstDragSwitch = findViewById(R.id.switch_first_drag);
         livelyCountSwitch = findViewById(R.id.switch_lively_count);
         clearKillSwitch = findViewById(R.id.switch_clear_kill);
+        clearLivelyNotifSwitch = findViewById(R.id.switch_clear_lively_notif);
         cardCoverSwitch = findViewById(R.id.switch_card_cover);
         probeCaptureSwitch = findViewById(R.id.switch_probe_capture);
         livelySeek = findViewById(R.id.seek_lively_hours);
@@ -164,6 +171,13 @@ public class SettingsActivity extends Activity {
             public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
                 if (syncing) return;
                 writePref(KEY_CLEAR_KILL_PROCESS, isChecked);
+            }
+        });
+        clearLivelyNotifSwitch.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                if (syncing) return;
+                writePref(KEY_CLEAR_LIVELY_NOTIF, isChecked);
             }
         });
 
@@ -474,12 +488,13 @@ public class SettingsActivity extends Activity {
 
     private void syncFromPrefs() {
         syncing = true;
-        bottomBarSwitch.setChecked(readPref(KEY_HIDE_BOTTOM_BAR, true));
-        threeDotSwitch.setChecked(readPref(KEY_HIDE_THREE_DOT, true));
-        firstDragSwitch.setChecked(readPref(KEY_FIRST_DRAG_DOCK, true));
-        livelyCountSwitch.setChecked(readPref(KEY_LIVELY_UNLOCK_COUNT, true));
+        bottomBarSwitch.setChecked(readPref(KEY_HIDE_BOTTOM_BAR, false));
+        threeDotSwitch.setChecked(readPref(KEY_HIDE_THREE_DOT, false));
+        firstDragSwitch.setChecked(readPref(KEY_FIRST_DRAG_DOCK, false));
+        livelyCountSwitch.setChecked(readPref(KEY_LIVELY_UNLOCK_COUNT, false));
         clearKillSwitch.setChecked(readPref(KEY_CLEAR_KILL_PROCESS, false));
-        boolean cover = readPref(KEY_CARD_COVER, true);
+        clearLivelyNotifSwitch.setChecked(readPref(KEY_CLEAR_LIVELY_NOTIF, false));
+        boolean cover = readPref(KEY_CARD_COVER, false);
         if (cardCoverSwitch != null) cardCoverSwitch.setChecked(cover);
         if (probeCaptureSwitch != null) {
             probeCaptureSwitch.setChecked(readPref(KEY_PROBE_CAPTURE, false));
@@ -574,6 +589,10 @@ public class SettingsActivity extends Activity {
     public static final int TAB_SETTINGS = 2;
     private static final String KEY_LAST_TAB = "last_tab";
     private int currentTab = TAB_HOME;
+    /** 仅用于 Activity 重建时恢复当前页；冷启动固定为首页。 */
+    private int restoreTab = TAB_HOME;
+    /** 主动 recreate()（主题/语言/系统深浅色）时保留当前页。 */
+    private boolean preserveTabOnRecreate;
 
     /** 三个页面各一个 Fragment，挂在 pages 容器里，靠显隐与平移做切换。 */
     private final android.app.Fragment[] pageFragments = new android.app.Fragment[3];
@@ -631,12 +650,7 @@ public class SettingsActivity extends Activity {
         bindNav(R.id.nav_settings, R.id.iv_nav_settings, R.id.tv_nav_settings,
                 R.id.dot_nav_settings, TAB_SETTINGS);
 
-        int saved = TAB_HOME;
-        try {
-            saved = getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE)
-                    .getInt(KEY_LAST_TAB, TAB_HOME);
-        } catch (Throwable ignored) {
-        }
+        int saved = restoreTab;
         if (saved < TAB_HOME || saved > TAB_SETTINGS) saved = TAB_HOME;
         selectTab(saved);
 
@@ -690,14 +704,18 @@ public class SettingsActivity extends Activity {
         });
     }
 
-    /** 切页状态落定：只同步页码、底栏配色和上次页签，页面位置由翻页容器负责。 */
+    /** 切页状态落定：只同步页码和底栏配色；不再持久化页签，冷启动固定进首页。 */
     private void selectTab(int tab) {
         currentTab = tab;
         paintNavSelection(tab);
-        try {
-            getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE)
-                    .edit().putInt(KEY_LAST_TAB, tab).apply();
-        } catch (Throwable ignored) {
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        // 仅配置变更/主动 recreate() 时带当前页；退后台或进程重建后重新进入固定回首页。
+        if (preserveTabOnRecreate || isChangingConfigurations()) {
+            outState.putInt(KEY_LAST_TAB, currentTab);
         }
     }
     /** 底栏三格选中态：点下去就立刻刷，不等平移动画结束。 */
@@ -999,6 +1017,7 @@ public class SettingsActivity extends Activity {
     private void applyLanguageMode(int next) {
         getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE)
                 .edit().putInt(LocaleHelper.KEY_LANGUAGE_MODE, next).commit();
+        preserveTabOnRecreate = true;
         recreate();
     }
 
@@ -1205,7 +1224,10 @@ public class SettingsActivity extends Activity {
         }
         View icon = findViewById(iconId);
         if (icon instanceof android.widget.ImageView) {
-            ((android.widget.ImageView) icon).setColorFilter(color);
+            android.widget.ImageView iv = (android.widget.ImageView) icon;
+            iv.setImageResource(item.level == 2 ? R.drawable.ic_mount_cross
+                    : item.level == 1 ? R.drawable.ic_mount_circle : R.drawable.ic_mount_check);
+            iv.setColorFilter(color);
         }
     }
 
@@ -1275,7 +1297,7 @@ public class SettingsActivity extends Activity {
         try {
             return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Throwable t) {
-            return "5.0.3";
+            return "5.0.8";
         }
     }
 
@@ -1291,6 +1313,7 @@ public class SettingsActivity extends Activity {
         } catch (Throwable ignored) {
         }
         sPendingTip = labelOf(next);
+        preserveTabOnRecreate = true;
         recreate();
     }
 
@@ -1320,18 +1343,22 @@ public class SettingsActivity extends Activity {
         try {
             SharedPreferences prefs = ModulePrefs.get(ctx);
             Intent intent = new Intent(SettingsStore.ACTION_PUSH);
-            intent.putExtra(KEY_HIDE_BOTTOM_BAR, prefs.getBoolean(KEY_HIDE_BOTTOM_BAR, true));
-            intent.putExtra(KEY_HIDE_THREE_DOT, prefs.getBoolean(KEY_HIDE_THREE_DOT, true));
-            intent.putExtra(KEY_FIRST_DRAG_DOCK, prefs.getBoolean(KEY_FIRST_DRAG_DOCK, true));
+            intent.putExtra(KEY_HIDE_BOTTOM_BAR, prefs.getBoolean(KEY_HIDE_BOTTOM_BAR, false));
+            intent.putExtra(KEY_HIDE_THREE_DOT, prefs.getBoolean(KEY_HIDE_THREE_DOT, false));
+            intent.putExtra(KEY_FIRST_DRAG_DOCK, prefs.getBoolean(KEY_FIRST_DRAG_DOCK, false));
             intent.putExtra(KEY_LIVELY_HOURS, clampHours(prefs.getInt(KEY_LIVELY_HOURS, 1)));
-            intent.putExtra(KEY_LIVELY_UNLOCK_COUNT, prefs.getBoolean(KEY_LIVELY_UNLOCK_COUNT, true));
+            intent.putExtra(KEY_LIVELY_UNLOCK_COUNT, prefs.getBoolean(KEY_LIVELY_UNLOCK_COUNT, false));
             intent.putExtra(KEY_CLEAR_KILL_PROCESS, prefs.getBoolean(KEY_CLEAR_KILL_PROCESS, false));
+            intent.putExtra(KEY_CLEAR_LIVELY_NOTIF, prefs.getBoolean(KEY_CLEAR_LIVELY_NOTIF, false));
             intent.putExtra(KEY_PROBE_CAPTURE, prefs.getBoolean(KEY_PROBE_CAPTURE, false));
-            intent.putExtra(KEY_CARD_COVER, prefs.getBoolean(KEY_CARD_COVER, true));
+            intent.putExtra(KEY_CARD_COVER, prefs.getBoolean(KEY_CARD_COVER, false));
             // 旧字段保留（system_server 侧日志与旧逻辑还认它），新字段给 Launcher 侧用。
             int displayMode = readDisplayMode(prefs);
             intent.putExtra(KEY_ICON_PAGE, displayMode == MODE_SPLASH);
             intent.putExtra(KEY_DISPLAY_MODE, displayMode);
+            int themeMode = prefs.getInt(KEY_THEME_MODE, THEME_FOLLOW_SYSTEM);
+            if (themeMode != THEME_LIGHT && themeMode != THEME_DARK) themeMode = THEME_FOLLOW_SYSTEM;
+            intent.putExtra(KEY_THEME_MODE, themeMode);
             ctx.sendBroadcast(intent);
         } catch (Throwable ignored) {
         }
@@ -1394,6 +1421,7 @@ public class SettingsActivity extends Activity {
         super.onConfigurationChanged(newConfig);
         // 系统在 App 打开期间切了深色/浅色：只有「跟随系统」模式需要跟着重建。
         if (resolveThemeMode() == THEME_FOLLOW_SYSTEM) {
+            preserveTabOnRecreate = true;
             recreate();
         }
     }

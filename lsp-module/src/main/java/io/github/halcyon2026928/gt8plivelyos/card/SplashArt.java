@@ -6,6 +6,8 @@ import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Resources;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.util.TypedValue;
@@ -121,11 +123,16 @@ final class SplashArt {
 
             // 没有 splash 图标，看 windowBackground：整图启动页 or 纯色背景。
             Drawable windowBg = attrDrawable(theme, idWindowBg);
-            if (windowBg instanceof ColorDrawable) {
-                int c = ((ColorDrawable) windowBg).getColor();
-                // 全透明视为「没写」，免得画出空背景。
-                if ((c >>> 24) != 0) bg = c;
-                windowBg = null;
+            if (windowBg != null) {
+                // 计算器等 app 的 windowBackground 是 selector/shape 纯色，
+                // 不是 ColorDrawable，之前会被当成整张启动图铺满，结果只有底色没有图标。
+                // 这里实际画一遍 16x16 探针，确认整张都是同一个不透明色就按纯色背景处理。
+                Integer solid = solidColorOf(windowBg);
+                if (solid != null) {
+                    // 全透明视为「没写」，免得画出空背景。
+                    if ((solid >>> 24) != 0) bg = solid;
+                    windowBg = null;
+                }
             }
             if (windowBg != null) {
                 // 有真实内容：当作整张启动图铺满（国产 app 最常见的样子）。
@@ -145,6 +152,35 @@ final class SplashArt {
         }
         // 什么都拿不到：深色底 + app 图标。
         return new SplashArt("app-icon", null, false, 0xFF2C2C2A, appIcon, 0, null);
+    }
+
+    /**
+     * 判断 drawable 是不是「纯色块」：ColorDrawable，或 StateListDrawable/shape 这类
+     * 实际画出来整张都是同一颜色的背景。是则返回该颜色（可为全透明 0），否则返回 null。
+     */
+    private static Integer solidColorOf(Drawable d) {
+        if (d == null) return null;
+        try {
+            if (d instanceof ColorDrawable) return ((ColorDrawable) d).getColor();
+            final int n = 16;
+            Bitmap probe = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888);
+            try {
+                Canvas c = new Canvas(probe);
+                d.setBounds(0, 0, n, n);
+                d.draw(c);
+                int first = probe.getPixel(0, 0);
+                for (int y = 0; y < n; y++) {
+                    for (int x = 0; x < n; x++) {
+                        if (probe.getPixel(x, y) != first) return null;
+                    }
+                }
+                return first;
+            } finally {
+                probe.recycle();
+            }
+        } catch (Throwable t) {
+            return null;
+        }
     }
 
     private static Drawable attrDrawable(Resources.Theme theme, int attrId) {
