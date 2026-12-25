@@ -111,27 +111,39 @@ public final class MountCheck {
         return out != null && out.contains("uid=0");
     }
 
-    /** 一条挂载项：先看有没有挂上，再看挂的是不是模块里这份。 */
+    /** 一条挂载项：先确认当前模块 payload 真的挂到了目标上，再看哈希是否一致。 */
     private static Item checkJar(String name, String target, String payload, Set<String> mounts,
                                 boolean rootOk, int secs) {
-        boolean mounted = mounts.contains(target);
-        if (!mounted) {
-            return new Item(name, "未挂载", 2,
-                    "挂载表里没有 " + target + "：模块没生效，或开机时 bind 失败");
-        }
+        boolean listed = mounts.contains(target);
         if (!rootOk) {
+            if (!listed) {
+                return new Item(name, "未挂载", 2,
+                        "挂载表里没有 " + target + "：模块没生效，或开机时 bind 失败");
+            }
             return new Item(name, "未授权 root", 2,
-                    "已挂载，但未授权 Root：无法读取 " + payload + " 校验是不是最新");
+                    "挂载表里有挂载点，但未授权 Root：无法核对是不是当前模块 payload");
         }
         String payloadMd5 = md5(payload, secs);
         if (payloadMd5 == null) {
-            return new Item(name, "已挂载", 2,
-                    "已挂载，但读不到模块 payload：" + payload + " 不存在或不可读");
+            return new Item(name, "未挂载", 2,
+                    "当前模块 payload 不存在或不可读：" + payload
+                            + "（挂载表里的旧条目不算生效）");
+        }
+        // 只认当前模块 payload 这份文件：bind 挂载后目标文件与 payload 的 dev:inode 相同，
+        // 没挂载、或挂的是旧模块残留时两者不同，直接判未挂载。
+        Boolean same = sameInode(target, payload, secs);
+        if (Boolean.FALSE.equals(same)) {
+            return new Item(name, "未挂载", 2,
+                    "当前模块 payload 尚未挂载到 " + target
+                            + "：首次安装或更新后需重启（软重载）才生效");
+        }
+        if (same == null && !listed) {
+            return new Item(name, "未挂载", 2,
+                    "挂载表里没有 " + target + "：模块没生效，或开机时 bind 失败");
         }
         String liveMd5 = md5(target, secs);
         if (liveMd5 == null) {
-            return new Item(name, "已挂载", 2,
-                    "已挂载，但读不到生效文件 " + target);
+            return new Item(name, "未挂载", 2, "读不到生效文件 " + target);
         }
         if (payloadMd5.equalsIgnoreCase(liveMd5)) {
             return new Item(name, "正常", 0,
@@ -139,7 +151,23 @@ public final class MountCheck {
         }
         return new Item(name, "待更新", 2,
                 "挂载的仍是旧 payload：生效 " + short8(liveMd5)
-                        + "，模块 " + short8(payloadMd5) + "，重启后才会换新");
+                        + "，模块 " + short8(payloadMd5) + "，重启或软重载后才会换新");
+    }
+
+    /** 目标文件与当前模块 payload 是否同一个文件（bind 挂载后 dev:inode 相同）；stat 失败返回 null。 */
+    private static Boolean sameInode(String target, String payload, int secs) {
+        String out = root("stat -c '%d:%i' '" + target + "' '" + payload + "' 2>/dev/null", secs);
+        if (out == null) return null;
+        String first = null;
+        String second = null;
+        for (String line : out.split("\n")) {
+            String s = line.trim();
+            if (s.isEmpty()) continue;
+            if (first == null) first = s;
+            else if (second == null) second = s;
+        }
+        if (first == null || second == null) return null;
+        return first.equals(second);
     }
 
     /** 模块 APK 只判断是否已授予 Root。 */
