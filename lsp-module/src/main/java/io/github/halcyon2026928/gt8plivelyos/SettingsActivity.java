@@ -1297,7 +1297,7 @@ public class SettingsActivity extends Activity {
         try {
             return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Throwable t) {
-            return "5.0.8";
+            return "5.0.9";
         }
     }
 

@@ -50,9 +50,17 @@ for JAR in oplus-services.jar services.jar; do
 done
 
 # ===== 软重启热重载守护：payload 更新后自动重挂 jar 并更新资源包 =====
+# 守护从 /data/local/tmp 的副本启动，这样模块目录被删（软重启卸载）后仍能跑完清理
 if [ -f "$MODDIR/fw_soft_reload.sh" ]; then
-  nohup sh "$MODDIR/fw_soft_reload.sh" --watch >/dev/null 2>&1 &
-  log "soft reload watcher started"
+  WSC=/data/local/tmp/fw_soft_reload.sh
+  if cp -f "$MODDIR/fw_soft_reload.sh" "$WSC" 2>/dev/null; then
+    chmod 755 "$WSC" 2>/dev/null
+    MODDIR_OVERRIDE="$MODDIR" nohup sh "$WSC" --watch >/dev/null 2>&1 &
+    log "soft reload watcher started (tmp copy)"
+  else
+    nohup sh "$MODDIR/fw_soft_reload.sh" --watch >/dev/null 2>&1 &
+    log "soft reload watcher started"
+  fi
 fi
 
 # 等系统真正起来（boot_completed）再复位计数；起不来则计数保留，下次开机跳过挂载

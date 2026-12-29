@@ -31,11 +31,15 @@ case "$1" in
     sh "$MODDIR/fw_soft_reload.sh" --apply "$MODDIR"
     echo "payload remounted; run soft reboot to reload system_server"
     ;;
+  unload)
+    sh "$MODDIR/fw_soft_reload.sh" --unload
+    echo "unloaded: jars detached, caches cleared, module dirs removed; soft reboot to finish"
+    ;;
   export)
     tar -czf /sdcard/flexwin_logs.tar.gz -C "$DATA" logs 2>/dev/null
     echo /sdcard/flexwin_logs.tar.gz
     ;;
   *)
-    echo "usage: action.sh log|boot|status|reset|skip|remount|export"
+    echo "usage: action.sh log|boot|status|reset|skip|remount|unload|export"
     ;;
 esac
