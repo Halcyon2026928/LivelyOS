@@ -62,6 +62,8 @@ public class ConfigProvider extends ContentProvider {
                 prefs.getBoolean(SettingsActivity.KEY_HIDE_THREE_DOT, false) ? 1 : 0});
         c.addRow(new Object[]{SettingsActivity.KEY_FIRST_DRAG_DOCK,
                 prefs.getBoolean(SettingsActivity.KEY_FIRST_DRAG_DOCK, false) ? 1 : 0});
+        c.addRow(new Object[]{SettingsActivity.KEY_UNSUPPORT_SCENE,
+                prefs.getBoolean(SettingsActivity.KEY_UNSUPPORT_SCENE, false) ? 1 : 0});
         c.addRow(new Object[]{SettingsActivity.KEY_LIVELY_UNLOCK_COUNT,
                 prefs.getBoolean(SettingsActivity.KEY_LIVELY_UNLOCK_COUNT, false) ? 1 : 0});
         c.addRow(new Object[]{SettingsActivity.KEY_LIVELY_HOURS,

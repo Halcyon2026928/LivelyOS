@@ -3,6 +3,7 @@ package io.github.halcyon2026928.gt8plivelyos;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Dialog;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -11,6 +12,8 @@ import android.content.res.Configuration;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -39,6 +42,8 @@ public class SettingsActivity extends Activity {
     public static final String KEY_HIDE_THREE_DOT = "hide_three_dot_menu";
     /** 首次拖动直达灵动坞（官方默认只有进过坞窗的任务才直达）。 */
     public static final String KEY_FIRST_DRAG_DOCK = "first_drag_to_dock";
+    /** 解除包名 / 场景不支持限制（参考 LivelyRunHook 的 config guards + support 判定）。 */
+    public static final String KEY_UNSUPPORT_SCENE = "unsupport_scene";
     /** 后台运行时长（小时）；0 = 不限，1 = 官方默认一小时。 */
     public static final String KEY_LIVELY_HOURS = "lively_run_hours";
     /** 解除后台运行数量限制（官方硬编码最多 2 个应用后台运行）。 */
@@ -77,6 +82,7 @@ public class SettingsActivity extends Activity {
     private Switch bottomBarSwitch;
     private Switch threeDotSwitch;
     private Switch firstDragSwitch;
+    private Switch unsupportSceneSwitch;
     private Switch livelyCountSwitch;
     private Switch clearKillSwitch;
     private Switch clearLivelyNotifSwitch;
@@ -124,10 +130,17 @@ public class SettingsActivity extends Activity {
         bindUi();
     }
 
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (uiBound) refreshModuleStatus();
+    }
+
     private void bindUi() {
         bottomBarSwitch = findViewById(R.id.switch_bottom_bar);
         threeDotSwitch = findViewById(R.id.switch_three_dot);
         firstDragSwitch = findViewById(R.id.switch_first_drag);
+        unsupportSceneSwitch = findViewById(R.id.switch_unsupport_scene);
         livelyCountSwitch = findViewById(R.id.switch_lively_count);
         clearKillSwitch = findViewById(R.id.switch_clear_kill);
         clearLivelyNotifSwitch = findViewById(R.id.switch_clear_lively_notif);
@@ -159,6 +172,15 @@ public class SettingsActivity extends Activity {
                 writePref(KEY_FIRST_DRAG_DOCK, isChecked);
             }
         });
+        if (unsupportSceneSwitch != null) {
+            unsupportSceneSwitch.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+                @Override
+                public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                    if (syncing) return;
+                    writePref(KEY_UNSUPPORT_SCENE, isChecked);
+                }
+            });
+        }
         livelyCountSwitch.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
             @Override
             public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
@@ -491,6 +513,9 @@ public class SettingsActivity extends Activity {
         bottomBarSwitch.setChecked(readPref(KEY_HIDE_BOTTOM_BAR, false));
         threeDotSwitch.setChecked(readPref(KEY_HIDE_THREE_DOT, false));
         firstDragSwitch.setChecked(readPref(KEY_FIRST_DRAG_DOCK, false));
+        if (unsupportSceneSwitch != null) {
+            unsupportSceneSwitch.setChecked(readPref(KEY_UNSUPPORT_SCENE, false));
+        }
         livelyCountSwitch.setChecked(readPref(KEY_LIVELY_UNLOCK_COUNT, false));
         clearKillSwitch.setChecked(readPref(KEY_CLEAR_KILL_PROCESS, false));
         clearLivelyNotifSwitch.setChecked(readPref(KEY_CLEAR_LIVELY_NOTIF, false));
@@ -599,6 +624,10 @@ public class SettingsActivity extends Activity {
 
     /** 控件只绑定一次，避免每次回到前台重复挂监听。 */
     private boolean uiBound;
+
+    /** 首页模块状态检测代号：每次刷新递增，旧检测回调回来时直接丢弃。 */
+    private int statusRefreshGen = 0;
+    private final Handler statusHandler = new Handler(Looper.getMainLooper());
 
     /** 翻页容器：拖动与动画都由它统一管理浮点位置。 */
     private io.github.halcyon2026928.gt8plivelyos.ui.SwipePagerFrame pager;
@@ -1156,6 +1185,88 @@ public class SettingsActivity extends Activity {
         }
     }
 
+    /** 首页模块状态卡：KernelSU 激活 + LSPosed 注入（system_server 内钩子回 pong）实时检测。 */
+    private void refreshModuleStatus() {
+        final TextView title = findViewById(R.id.tv_home_status_title);
+        final TextView desc = findViewById(R.id.tv_home_status_desc);
+        final View dot = findViewById(R.id.dot_home_status);
+        if (title == null || desc == null) return;
+
+        final int gen = ++statusRefreshGen;
+        final boolean[] ksuOk = new boolean[]{false};
+        final boolean[] ksuDone = new boolean[]{false};
+        final boolean[] lspOk = new boolean[]{false};
+        final boolean[] lspDone = new boolean[]{false};
+
+        title.setText(R.string.home_status_checking);
+        desc.setText("");
+        if (dot != null) {
+            dot.getBackground().mutate().setTint(themeColor(R.attr.fwTextSecondary));
+        }
+
+        // KernelSU：子线程跑 su + ksud -V，别阻塞主线程；自动检测只给 4 秒授权时间。
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final boolean ok = io.github.halcyon2026928.gt8plivelyos.ui.ModuleStatus
+                        .checkKernelSu(4);
+                statusHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (gen != statusRefreshGen) return;
+                        ksuOk[0] = ok;
+                        ksuDone[0] = true;
+                        applyModuleStatus(gen, ksuDone[0], ksuOk[0], lspDone[0], lspOk[0]);
+                    }
+                });
+            }
+        }, "module-status-ksu").start();
+
+        // LSPosed：发有序广播给 system_server 里 SettingsStore 的接收器，收到 pong 才算已注入。
+        try {
+            Intent ping = new Intent(SettingsStore.ACTION_PING);
+            sendOrderedBroadcast(ping, null, new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context context, Intent intent) {
+                    if (gen != statusRefreshGen) return;
+                    lspOk[0] = "pong".equals(getResultData());
+                    lspDone[0] = true;
+                    applyModuleStatus(gen, ksuDone[0], ksuOk[0], lspDone[0], lspOk[0]);
+                }
+            }, null, Activity.RESULT_CANCELED, null, null);
+        } catch (Throwable t) {
+            lspOk[0] = false;
+            lspDone[0] = true;
+        }
+        statusHandler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (gen != statusRefreshGen || lspDone[0]) return;
+                lspOk[0] = false;
+                lspDone[0] = true;
+                applyModuleStatus(gen, ksuDone[0], ksuOk[0], lspDone[0], lspOk[0]);
+            }
+        }, 1500);
+    }
+
+    private void applyModuleStatus(int gen, boolean ksuDone, boolean ksuOk,
+                                   boolean lspDone, boolean lspOk) {
+        if (gen != statusRefreshGen || isFinishing() || isDestroyed()) return;
+        if (!ksuDone || !lspDone) return;
+        TextView title = findViewById(R.id.tv_home_status_title);
+        TextView desc = findViewById(R.id.tv_home_status_desc);
+        View dot = findViewById(R.id.dot_home_status);
+        if (title == null || desc == null) return;
+        boolean allOk = ksuOk && lspOk;
+        title.setText(allOk ? R.string.home_status_running : R.string.home_status_not_ready);
+        String ksuText = getString(ksuOk ? R.string.home_status_ksu_ok : R.string.home_status_ksu_off);
+        String lspText = getString(lspOk ? R.string.home_status_lsp_ok : R.string.home_status_lsp_off);
+        desc.setText(ksuText + getString(R.string.home_status_sep) + lspText);
+        if (dot != null) {
+            dot.getBackground().mutate().setTint(allOk ? themeColor(R.attr.fwAccent) : 0xFFE5484D);
+        }
+    }
+
     /** 文件挂载检测卡：三行状态 + 右上角汇总，点卡片看每条详情。 */
     private void setupMountCard() {
         View card = findViewById(R.id.card_mount);
@@ -1297,7 +1408,7 @@ public class SettingsActivity extends Activity {
         try {
             return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Throwable t) {
-            return "5.0.9";
+            return "5.1.0";
         }
     }
 
@@ -1346,6 +1457,7 @@ public class SettingsActivity extends Activity {
             intent.putExtra(KEY_HIDE_BOTTOM_BAR, prefs.getBoolean(KEY_HIDE_BOTTOM_BAR, false));
             intent.putExtra(KEY_HIDE_THREE_DOT, prefs.getBoolean(KEY_HIDE_THREE_DOT, false));
             intent.putExtra(KEY_FIRST_DRAG_DOCK, prefs.getBoolean(KEY_FIRST_DRAG_DOCK, false));
+            intent.putExtra(KEY_UNSUPPORT_SCENE, prefs.getBoolean(KEY_UNSUPPORT_SCENE, false));
             intent.putExtra(KEY_LIVELY_HOURS, clampHours(prefs.getInt(KEY_LIVELY_HOURS, 1)));
             intent.putExtra(KEY_LIVELY_UNLOCK_COUNT, prefs.getBoolean(KEY_LIVELY_UNLOCK_COUNT, false));
             intent.putExtra(KEY_CLEAR_KILL_PROCESS, prefs.getBoolean(KEY_CLEAR_KILL_PROCESS, false));

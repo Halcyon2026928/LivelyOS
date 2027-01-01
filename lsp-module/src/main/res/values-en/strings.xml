@@ -22,12 +22,13 @@
     <string name="group_lively_window_desc">Stronger background, fewer limits</string>
 
     <string name="first_drag_dock_title">First drag opens the Lively window</string>
+    <string name="unsupport_scene_title">Remove the unsupported-scene limit</string>
     <string name="lively_unlock_count_title">Remove the background app count limit</string>
     <string name="lively_hours_title">Remove the background run time limit</string>
     <string name="lively_hours">%1$d h</string>
     <string name="lively_unlimited">No limit</string>
-    <string name="clear_kill_process_title">Clear also kills the app process</string>
-    <string name="clear_lively_notif_title">Clear all Lively window notifications</string>
+    <string name="clear_kill_process_title">Clear button stops the process</string>
+    <string name="clear_lively_notif_title">Remove all Lively window notifications</string>
 
     <string name="group_task_card">Stacked recents</string>
     <string name="group_task_card_desc">Improve the recents card display</string>
@@ -87,13 +88,20 @@
     <string name="home_tagline">A livelier system\nA freer experience</string>
     <string name="home_status_running">Module running</string>
     <string name="home_status_desc">KernelSU active · LSPosed injected</string>
+    <string name="home_status_checking">Checking module status…</string>
+    <string name="home_status_not_ready">Module not ready</string>
+    <string name="home_status_ksu_ok">KernelSU active</string>
+    <string name="home_status_ksu_off">KernelSU not active</string>
+    <string name="home_status_lsp_ok">LSPosed injected</string>
+    <string name="home_status_lsp_off">LSPosed not injected</string>
+    <string name="home_status_sep"> · </string>
     <string name="home_section_mount">Mount check</string>
     <string name="home_mount_mounted">Mounted</string>
     <string name="home_mount_synced">Synced</string>
     <string name="home_section_log">Export logs</string>
     <string name="home_log_desc">Export LSPosed and system logs for troubleshooting</string>
     <string name="home_log_action">Export</string>
-    <string name="home_version_placeholder">v5.0.9</string>
+    <string name="home_version_placeholder">v5.1.0</string>
     <string name="home_mount_apk">Module APK</string>
     <string name="mount_summary_checking">Checking…</string>
     <string name="mount_summary_ok">All good</string>

@@ -34,6 +34,8 @@ public class FreeWindowHook implements IXposedHookLoadPackage {
     private static final String KEY_HIDE_THREE_DOT = "hide_three_dot_menu";
     /** 首次拖动直达灵动坞。 */
     private static final String KEY_FIRST_DRAG_DOCK = "first_drag_to_dock";
+    /** 解除包名 / 场景不支持限制（参考 LivelyRunHook 的 config guards + support 判定）。 */
+    private static final String KEY_UNSUPPORT_SCENE = "unsupport_scene";
     /** 后台运行时长（小时），0 = 不限。 */
     private static final String KEY_LIVELY_HOURS = "lively_run_hours";
     /** 解除后台运行数量限制。 */
@@ -57,6 +59,8 @@ public class FreeWindowHook implements IXposedHookLoadPackage {
     private boolean hideBottomBar = false;
     private boolean hideThreeDot = false;
     private boolean firstDragToDock = false;
+    /** 解除包名 / 场景不支持限制开关（默认关）。 */
+    private boolean unsupportScene = false;
     /** 后台运行时长（小时）；1 = 官方原逻辑，0 = 不限。 */
     private int livelyHours = 1;
     private boolean livelyUnlockCount = false;
@@ -194,6 +198,8 @@ public class FreeWindowHook implements IXposedHookLoadPackage {
                 hideThreeDot = value == 1;
             } else if (KEY_FIRST_DRAG_DOCK.equals(key)) {
                 firstDragToDock = value == 1;
+            } else if (KEY_UNSUPPORT_SCENE.equals(key)) {
+                unsupportScene = value == 1;
             } else if (KEY_LIVELY_HOURS.equals(key)) {
                 livelyHours = clampHours(value);
             } else if (KEY_LIVELY_UNLOCK_COUNT.equals(key)) {
@@ -210,6 +216,7 @@ public class FreeWindowHook implements IXposedHookLoadPackage {
         bootstrapStoreOnce();
         XposedBridge.log(TAG + " config(provider async) -> hideBottomBar=" + hideBottomBar
                 + " hideThreeDot=" + hideThreeDot + " firstDragToDock=" + firstDragToDock
+                + " unsupportScene=" + unsupportScene
                 + " livelyHours=" + livelyHours + " livelyUnlockCount=" + livelyUnlockCount
                 + " clearKillProcess=" + clearKillProcess);
     }
@@ -241,6 +248,7 @@ public class FreeWindowHook implements IXposedHookLoadPackage {
             hideBottomBar = prefs.getBoolean(KEY_HIDE_BOTTOM_BAR, false);
             hideThreeDot = prefs.getBoolean(KEY_HIDE_THREE_DOT, false);
             firstDragToDock = prefs.getBoolean(KEY_FIRST_DRAG_DOCK, false);
+            unsupportScene = prefs.getBoolean(KEY_UNSUPPORT_SCENE, false);
             livelyHours = clampHours(prefs.getInt(KEY_LIVELY_HOURS, 1));
             livelyUnlockCount = prefs.getBoolean(KEY_LIVELY_UNLOCK_COUNT, false);
             clearKillProcess = prefs.getBoolean(KEY_CLEAR_KILL_PROCESS, false);
@@ -255,6 +263,7 @@ public class FreeWindowHook implements IXposedHookLoadPackage {
                     + ") -> hideBottomBar=" + hideBottomBar
                     + " hideThreeDot=" + hideThreeDot
                     + " firstDragToDock=" + firstDragToDock
+                    + " unsupportScene=" + unsupportScene
                     + " livelyHours=" + livelyHours
                     + " livelyUnlockCount=" + livelyUnlockCount
                     + " clearKillProcess=" + clearKillProcess);
@@ -269,6 +278,7 @@ public class FreeWindowHook implements IXposedHookLoadPackage {
         hideBottomBar = boolOf(map, KEY_HIDE_BOTTOM_BAR, hideBottomBar);
         hideThreeDot = boolOf(map, KEY_HIDE_THREE_DOT, hideThreeDot);
         firstDragToDock = boolOf(map, KEY_FIRST_DRAG_DOCK, firstDragToDock);
+        unsupportScene = boolOf(map, KEY_UNSUPPORT_SCENE, unsupportScene);
         livelyHours = clampHours(intOf(map, KEY_LIVELY_HOURS, livelyHours));
         livelyUnlockCount = boolOf(map, KEY_LIVELY_UNLOCK_COUNT, livelyUnlockCount);
         clearKillProcess = boolOf(map, KEY_CLEAR_KILL_PROCESS, clearKillProcess);
@@ -280,6 +290,7 @@ public class FreeWindowHook implements IXposedHookLoadPackage {
         configLoaded = true;
         XposedBridge.log(TAG + " config(store) -> hideBottomBar=" + hideBottomBar
                 + " hideThreeDot=" + hideThreeDot + " firstDragToDock=" + firstDragToDock
+                + " unsupportScene=" + unsupportScene
                 + " livelyHours=" + livelyHours + " livelyUnlockCount=" + livelyUnlockCount
                 + " clearKillProcess=" + clearKillProcess);
         // 推送到新值后立刻刷已存在的标题栏，不必等用户重开窗口。
@@ -292,6 +303,7 @@ public class FreeWindowHook implements IXposedHookLoadPackage {
         map.put(KEY_HIDE_BOTTOM_BAR, String.valueOf(hideBottomBar));
         map.put(KEY_HIDE_THREE_DOT, String.valueOf(hideThreeDot));
         map.put(KEY_FIRST_DRAG_DOCK, String.valueOf(firstDragToDock));
+        map.put(KEY_UNSUPPORT_SCENE, String.valueOf(unsupportScene));
         map.put(KEY_LIVELY_HOURS, String.valueOf(livelyHours));
         map.put(KEY_LIVELY_UNLOCK_COUNT, String.valueOf(livelyUnlockCount));
         map.put(KEY_CLEAR_KILL_PROCESS, String.valueOf(clearKillProcess));
@@ -409,6 +421,7 @@ public class FreeWindowHook implements IXposedHookLoadPackage {
 
         // ===== 灵动窗口三项（从 GT8floatdeco 移植；机型限制 gate 按需求不带入）=====
         hookFirstDragToDock(lpparam.classLoader);
+        hookUnsupportScene(lpparam.classLoader);
         hookLivelyTimeout(lpparam.classLoader);
         hookLivelyCount(lpparam.classLoader);
         hookJoinLivelyGuard(lpparam.classLoader);
@@ -689,6 +702,97 @@ public class FreeWindowHook implements IXposedHookLoadPackage {
             XposedBridge.log(TAG + " 灵动坞OS LivelyDefaultStatePolicy.needDefaultRun hook success");
         } catch (Throwable t) {
             XposedBridge.log(TAG + " hook needDefaultRun failed: " + t.getMessage());
+        }
+        // C17（ColorOS）自由小窗底条拖到屏幕边缘收起时不查 needDefaultRun：
+        // FlexibleTaskScaleManager.startGestureLeftOrRight 直接 new ExitFlexibleTaskToFloatStrategy，
+        // mNeedRun 保持默认 false → FloatHandleInfo.type=0（普通最小化浮标）。
+        // 该路径独有 setStartBounds 调用，在它之后把 mNeedRun 置 true 即直达灵动窗口。
+        try {
+            Class<?> strategyClass = XposedHelpers.findClass(
+                    "com.android.server.wm.ExitFlexibleTaskToFloatStrategy", cl);
+            XposedHelpers.findAndHookMethod(strategyClass, "setStartBounds", Rect.class,
+                    new XC_MethodHook() {
+                        @Override
+                        protected void afterHookedMethod(MethodHookParam param) {
+                            if (!firstDragToDock) return;
+                            try {
+                                XposedHelpers.callMethod(param.thisObject, "setNeedRun", Boolean.TRUE);
+                                int taskId = -1;
+                                try {
+                                    Object task = XposedHelpers.getObjectField(param.thisObject, "mTask");
+                                    if (task != null) taskId = XposedHelpers.getIntField(task, "mTaskId");
+                                } catch (Throwable ignored) {
+                                }
+                                XposedBridge.log(TAG + " 灵动坞OS dragToFloat forced needRun taskId=" + taskId);
+                            } catch (Throwable t) {
+                                XposedBridge.log(TAG + " dragToFloat hook error: " + t.getMessage());
+                            }
+                        }
+                    });
+            XposedBridge.log(TAG + " 灵动坞OS ExitFlexibleTaskToFloatStrategy.setStartBounds hook success");
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + " hook setStartBounds failed: " + t.getMessage());
+        }
+    }
+
+    // ==================== 灵动窗口：解除包名 / 场景不支持限制 ====================
+
+    /**
+     * 参考 LivelyRunHook 的 hookConfigGuards + hookLivelyLimits：
+     * OplusLivelyFloatConfigHelper 的 isUnLivelyPackage / isUnLivelyWithActivity /
+     * isUnLivelyWithComponentName 置 false（解除包名、Activity、组件维度的黑名单），
+     * getLivelyEnable 置 true；FloatHandleController 的 isSupporLivelyWithToast /
+     * isSupporLively 置 true（不再弹 "not support mini run"，也不再因场景不支持被拦下）。
+     * 开关关着时一律不碰，走官方原逻辑。
+     */
+    private void hookUnsupportScene(ClassLoader cl) {
+        try {
+            Class<?> configClass = XposedHelpers.findClass(
+                    "com.android.server.wm.floathandle.OplusLivelyFloatConfigHelper", cl);
+            hookBooleanResult(configClass, "isUnLivelyPackage", false);
+            hookBooleanResult(configClass, "isUnLivelyWithActivity", false);
+            hookBooleanResult(configClass, "isUnLivelyWithComponentName", false);
+            hookBooleanResult(configClass, "getLivelyEnable", true);
+            XposedBridge.log(TAG + " 灵动坞OS OplusLivelyFloatConfigHelper unsupport guards hook success");
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + " hook OplusLivelyFloatConfigHelper failed: " + t.getMessage());
+        }
+        try {
+            Class<?> controllerClass = XposedHelpers.findClass(
+                    "com.android.server.wm.FloatHandleController", cl);
+            hookBooleanResult(controllerClass, "isSupporLivelyWithToast", true);
+            hookBooleanResult(controllerClass, "isSupporLively", true);
+            XposedBridge.log(TAG + " 灵动坞OS FloatHandleController lively support hook success");
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + " hook FloatHandleController lively support failed: " + t.getMessage());
+        }
+    }
+
+    /** 把类里所有同名 boolean 返回方法在开关打开时改写为固定值；官方原值本来就一致时不打日志。 */
+    private void hookBooleanResult(Class<?> clazz, final String methodName, final boolean value) {
+        for (final Method method : clazz.getDeclaredMethods()) {
+            if (!methodName.equals(method.getName())) continue;
+            Class<?> ret = method.getReturnType();
+            if (ret != boolean.class && ret != Boolean.class) continue;
+            if (java.lang.reflect.Modifier.isAbstract(method.getModifiers())
+                    || java.lang.reflect.Modifier.isNative(method.getModifiers())) continue;
+            try {
+                method.setAccessible(true);
+                XposedBridge.hookMethod(method, new XC_MethodHook() {
+                    @Override
+                    protected void afterHookedMethod(MethodHookParam param) {
+                        if (!unsupportScene) return;
+                        Object before = param.getResult();
+                        if (before instanceof Boolean && ((Boolean) before).booleanValue() == value) return;
+                        param.setResult(Boolean.valueOf(value));
+                        XposedBridge.log(TAG + " unsupport scene override " + methodName
+                                + " " + before + " -> " + value);
+                    }
+                });
+            } catch (Throwable t) {
+                XposedBridge.log(TAG + " hook " + clazz.getSimpleName() + "." + methodName
+                        + " failed: " + t.getMessage());
+            }
         }
     }
 
@@ -1397,9 +1501,9 @@ public class FreeWindowHook implements IXposedHookLoadPackage {
                 View bottomFrame = (View) XposedHelpers.getObjectField(captionObj, "mBottomFrame");
                 View bottomHandleView = (View) XposedHelpers.getObjectField(captionObj, "mBottomHandleView");
                 View bottomHandleLongView = (View) XposedHelpers.getObjectField(captionObj, "mBottomHandleLongView");
-                if (bottomFrame != null) bottomFrame.setVisibility(View.GONE);
-                if (bottomHandleView != null) bottomHandleView.setVisibility(View.GONE);
-                if (bottomHandleLongView != null) bottomHandleLongView.setVisibility(View.GONE);
+                if (bottomFrame != null) bottomFrame.setVisibility(View.INVISIBLE);
+                if (bottomHandleView != null) bottomHandleView.setVisibility(View.INVISIBLE);
+                if (bottomHandleLongView != null) bottomHandleLongView.setVisibility(View.INVISIBLE);
                 XposedBridge.log(TAG + " hidden freeform bottom handle bar");
             } catch (Throwable t) {
                 XposedBridge.log(TAG + " hide bottom bar failed: " + t.getMessage());

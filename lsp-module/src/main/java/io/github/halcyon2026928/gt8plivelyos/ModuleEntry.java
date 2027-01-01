@@ -24,6 +24,8 @@ public final class ModuleEntry extends XposedModule {
     private static final String MENU_TITLE = "后台运行";
     private static final String MODULE_PKG = "io.github.halcyon2026928.gt8plivelyos";
     private static final int EVENT_LIVELY_RUN = 2006;
+    private static final int EVENT_MENU_STATE = 0x7dc;
+    private static volatile java.lang.ref.WeakReference<Object> sMenuManager;
 
     private volatile boolean mSystemUiHooksInstalled;
     private volatile boolean mLauncherHooksInstalled;
@@ -138,6 +140,7 @@ public final class ModuleEntry extends XposedModule {
                 ClassLoader cl = param.getDefaultClassLoader();
                 installMenuHook(cl);
                 installMenuClickHook(cl);
+                installMenuDismissGuard(cl);
                 installAnimationHook(cl);
                 installEventProbe(cl);
                 log(Log.INFO, TAG, "SystemUI hooks installed");
@@ -315,6 +318,59 @@ public final class ModuleEntry extends XposedModule {
         // 去掉点击"后台运行"时的 Toast（只想执行动作，不需要提示）
         log(Log.INFO, TAG, "menu event sent: " + EVENT_LIVELY_RUN);
         return null;
+    }
+
+    /**
+     * 弹窗菜单关闭兜底：按住菜单项滑出菜单松手时，弹窗被直接移出窗口，
+     * 但 FlexibleMenuManager 的「菜单显示中」状态没复位，system_server 侧会一直拦截底部把手上滑关闭。
+     * 弹窗根视图一旦从窗口脱离（视觉消失），若管理器的 mHasShowMenu 仍为 true 就补发 0x7dc 清状态。
+     */
+    private void installMenuDismissGuard(ClassLoader cl) {
+        Class<?> manager = findClass("com.oplus.flexibletask.menu.FlexibleMenuManager", cl);
+        if (manager != null) {
+            for (Method method : manager.getDeclaredMethods()) {
+                if (!"showPopupWindowMenu".equals(method.getName())) {
+                    continue;
+                }
+                hook(method)
+                        .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                        .intercept(chain -> {
+                            Object result = chain.proceed();
+                            Object self = chain.getThisObject();
+                            if (self != null) {
+                                sMenuManager = new java.lang.ref.WeakReference<>(self);
+                            }
+                            return result;
+                        });
+            }
+        }
+        Class<?> rootView = findClass("com.coui.appcompat.poplist.COUIPopupMenuRootView", cl);
+        Method detached = rootView == null ? null : findMethod(rootView, "onDetachedFromWindow");
+        if (detached == null) {
+            log(Log.WARN, TAG, "menu dismiss guard target not found");
+            return;
+        }
+        hook(detached)
+                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                .intercept(chain -> {
+                    Object result = chain.proceed();
+                    try {
+                        java.lang.ref.WeakReference<Object> ref = sMenuManager;
+                        Object mgr = ref == null ? null : ref.get();
+                        Object hasShow = mgr == null ? null : getField(mgr, "mHasShowMenu");
+                        log(Log.INFO, TAG, "menu root detached, hasShow=" + hasShow);
+                        if (Boolean.TRUE.equals(hasShow)) {
+                            setFieldIfExists(mgr, "mHasShowMenu", false);
+                            setFieldIfExists(mgr, "mClicked", false);
+                            callMethod(mgr, "notifySystemMenuState", EVENT_MENU_STATE, null);
+                            log(Log.INFO, TAG, "menu state reset after root detached");
+                        }
+                    } catch (Throwable t) {
+                        log(Log.WARN, TAG, "menu dismiss guard failed: " + t);
+                    }
+                    return result;
+                });
+        log(Log.INFO, TAG, "menu dismiss guard installed");
     }
 
     private void installAnimationHook(ClassLoader cl) {

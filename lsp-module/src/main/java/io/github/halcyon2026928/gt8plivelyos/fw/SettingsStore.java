@@ -1,5 +1,6 @@
 package io.github.halcyon2026928.gt8plivelyos.fw;
 
+import android.app.Activity;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -34,6 +35,8 @@ public final class SettingsStore {
     private static final String STORE_NAME = "livelyos_settings.txt";
 
     public static final String ACTION_PUSH = "io.github.halcyon2026928.gt8plivelyos.SETTINGS_PUSHED";
+    /** 首页状态检测：system_server 里本模块活着才会回 pong。 */
+    public static final String ACTION_PING = "io.github.halcyon2026928.gt8plivelyos.MODULE_PING";
 
     private static volatile FreeWindowHook sHook;
     private static volatile Context sContext;
@@ -242,11 +245,22 @@ public final class SettingsStore {
         }
         try {
             IntentFilter filter = new IntentFilter(ACTION_PUSH);
+            filter.addAction(ACTION_PING);
             ctx.registerReceiver(new BroadcastReceiver() {
                 @Override
                 public void onReceive(Context context, Intent intent) {
-                    if (intent == null || !ACTION_PUSH.equals(intent.getAction())) return;
+                    if (intent == null) return;
                     int uid = senderUid(intent, this);
+                    if (ACTION_PING.equals(intent.getAction())) {
+                        if (uid > 0 && !trusted(uid)) {
+                            log("rejected foreign ping from uid=" + uid);
+                            return;
+                        }
+                        setResultCode(Activity.RESULT_OK);
+                        setResultData("pong");
+                        return;
+                    }
+                    if (!ACTION_PUSH.equals(intent.getAction())) return;
                     // 只在“明确查到第三方 uid”时才拒绝：普通 app 发的广播里发送方字段常常是 -1，
                     // 把“查不到”当成“不可信”会把用户自己的开关全部丢掉。
                     if (uid > 0 && !trusted(uid)) {

@@ -72,6 +72,8 @@ public final class LivelyProbeHook {
         hookCrop();
         hookClipGeo();
         hookCardLayers();
+        hookCardShadow();
+        hookGrayHit();
         hookFreeWindowLayers();
         XposedBridge.log(TAG + " install done: ok=" + sHookedOk + " fail=" + sHookedFail
                 + " cost=" + (SystemClock.elapsedRealtime() - t0) + "ms");
@@ -2129,6 +2131,273 @@ public final class LivelyProbeHook {
         }
     }
 
+    // ---------------- 灵动卡片任务层阴影/圆角探针（对比正常图层） ----------------
+
+    private static volatile int sCardTaskId = -1;
+    private static volatile String sCardTaskName = "-";
+    private static volatile int sCardParentId = -1;
+    private static volatile long sCardSfLastDump;
+    private static volatile int sCardSfDumps;
+    private static final ConcurrentHashMap<String, Long> sCardLast = new ConcurrentHashMap<>();
+
+    private static synchronized void cardLog(String key, String msg) {
+        long now = SystemClock.elapsedRealtime();
+        Long last = sCardLast.get(key);
+        if (last != null && now - last < 80L) {
+            return;
+        }
+        sCardLast.put(key, now);
+        XposedBridge.log(TAG + " cardshadow " + msg);
+    }
+
+    private static boolean stackHas(String needle) {
+        for (StackTraceElement e : new Throwable().getStackTrace()) {
+            if (e.getClassName().contains(needle)) return true;
+        }
+        return false;
+    }
+
+    private void hookCardShadow() {
+        Class<?> tx = XposedHelpers.findClassIfExists("android.view.SurfaceControl$Transaction", mCl);
+        if (tx == null) {
+            XposedBridge.log(TAG + " cardshadow tx missing");
+            return;
+        }
+        try {
+            XposedBridge.hookAllMethods(tx, "reparent", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    if (!FreeWindowHook.probeCaptureEnabled()) return;
+                    try {
+                        Object[] a = param.args;
+                        if (a == null || a.length < 2 || a[0] == null) return;
+                        if (!stackHas("LivelyFloatHandle")) return;
+                        int cid = layerId(a[0]);
+                        int pid = a[1] == null ? -1 : layerId(a[1]);
+                        sCardTaskId = cid;
+                        sCardTaskName = scName(a[0]);
+                        sCardParentId = pid;
+                        cardLog("reparent|" + cid, "reparent child=" + sCardTaskName + " id=" + cid
+                                + " parent=" + (a[1] == null ? "null" : scName(a[1])) + " pid=" + pid
+                                + caller());
+                        scheduleCardSf("reparent", cid, 500);
+                        scheduleCardSf("reparent", cid, 2500);
+                    } catch (Throwable t) {
+                        XposedBridge.log(TAG + " cardshadow reparent err=" + t);
+                    }
+                }
+            });
+            sHookedOk++;
+            XposedBridge.log(TAG + " cardshadow hooked Transaction.reparent");
+        } catch (Throwable t) {
+            sHookedFail++;
+            XposedBridge.log(TAG + " cardshadow reparent FAILED: " + t);
+        }
+
+        for (final String m : new String[]{"setShadowRadius", "setShadowParams", "setCornerRadius"}) {
+            try {
+                XposedBridge.hookAllMethods(tx, m, new XC_MethodHook() {
+                    @Override
+                    protected void beforeHookedMethod(MethodHookParam param) {
+                        if (!FreeWindowHook.probeCaptureEnabled()) return;
+                        try {
+                            Object[] a = param.args;
+                            if (a == null || a.length == 0 || a[0] == null) return;
+                            int cid = layerId(a[0]);
+                            if (sCardTaskId < 0 || cid != sCardTaskId) return;
+                            StringBuilder sb = new StringBuilder(m).append(" id=").append(cid);
+                            for (int i = 1; i < a.length; i++) {
+                                Object o = a[i];
+                                sb.append(' ').append(o instanceof float[] ? java.util.Arrays.toString((float[]) o) : String.valueOf(o));
+                            }
+                            String c = caller();
+                            sb.append(c);
+                            cardLog(m + "|" + cid + "|" + valueKey(a) + "|" + c, sb.toString());
+                        } catch (Throwable t) {
+                        }
+                    }
+                });
+                sHookedOk++;
+            } catch (Throwable t) {
+                sHookedFail++;
+                XposedBridge.log(TAG + " cardshadow " + m + " FAILED: " + t);
+            }
+        }
+        XposedBridge.log(TAG + " cardshadow hooked layer shadow/corner tx ops");
+
+        Class<?> ftc = XposedHelpers.findClassIfExists("com.android.server.wm.FlexibleTaskController", mCl);
+        if (ftc != null) {
+            try {
+                XposedBridge.hookAllMethods(ftc, "updateShadowRadius", new XC_MethodHook() {
+                    @Override
+                    protected void beforeHookedMethod(MethodHookParam param) {
+                        if (!FreeWindowHook.probeCaptureEnabled()) return;
+                        try {
+                            Object[] a = param.args;
+                            int tTask = a != null && a.length > 0 ? tid(a[0]) : -1;
+                            StringBuilder sb = new StringBuilder("updateShadowRadius task=").append(tTask);
+                            for (int i = 1; i < a.length; i++) {
+                                sb.append(' ').append(a[i]);
+                            }
+                            sb.append(caller());
+                            cardLog("usr|" + tTask + "|" + (a != null && a.length > 1 ? String.valueOf(a[1]) : "-"), sb.toString());
+                            if (sCardTaskId >= 0 && tTask >= 0) {
+                                scheduleCardSf("usr", sCardTaskId, 350);
+                            }
+                        } catch (Throwable t) {
+                        }
+                    }
+                });
+                sHookedOk++;
+                XposedBridge.log(TAG + " cardshadow hooked FlexibleTaskController.updateShadowRadius");
+            } catch (Throwable t) {
+                sHookedFail++;
+                XposedBridge.log(TAG + " cardshadow usr FAILED: " + t);
+            }
+        } else {
+            XposedBridge.log(TAG + " cardshadow FlexibleTaskController missing");
+        }
+    }
+
+    private static void scheduleCardSf(final String tag, final int taskId, final long delayMs) {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    Thread.sleep(delayMs);
+                    cardSfDump(tag + "@" + delayMs, taskId);
+                } catch (Throwable t) {
+                }
+            }
+        }, "lively-card-sf").start();
+    }
+
+    private static String cardSfTok(String tr, String key, int cap) {
+        int i = tr.indexOf(key);
+        if (i < 0) return null;
+        String s = tr.substring(i);
+        if ("shadowLength=".equals(key) || "composition=".equals(key)) {
+            int sp = s.indexOf(' ', key.length());
+            if (sp > 0) s = s.substring(0, sp);
+        }
+        if (s.length() > cap) s = s.substring(0, cap);
+        return s;
+    }
+
+    private static String cardSfBounds(String tr) {
+        String k = "bounds=[";
+        if (tr.startsWith(k)) {
+            // ok
+        } else {
+            int i = tr.indexOf(" " + k);
+            if (i < 0) return null;
+            tr = tr.substring(i + 1);
+        }
+        int e = tr.indexOf(']');
+        return e > 0 ? tr.substring(0, e + 1) : null;
+    }
+
+    private static void cardSfAppend(StringBuilder cur, String tok) {
+        if (tok == null || cur.length() > 820) return;
+        if (cur.indexOf(tok) >= 0) return;
+        if (cur.length() > 0) cur.append(' ');
+        cur.append(tok);
+    }
+
+    private static void cardSfTake(int id, String head, String summary, int taskId,
+                                   StringBuilder self, StringBuilder parent, int parentId,
+                                   StringBuilder ref, int[] refCount) {
+        if (id == taskId) {
+            self.append("id=").append(id).append(" ").append(head).append(" :: ").append(summary);
+        } else if (parentId >= 0 && id == parentId) {
+            parent.append("id=").append(id).append(" ").append(head).append(" :: ").append(summary);
+        } else if (refCount[0] < 2 && head.contains("Task=")) {
+            ref.append("\n").append(TAG).append(" cardsf REF id=").append(id).append(" ").append(head)
+                    .append(" :: ").append(summary);
+            refCount[0]++;
+        }
+    }
+
+    private static synchronized void cardSfDump(String tag, int taskId) {
+        if (!FreeWindowHook.probeCaptureEnabled()) return;
+        long now = SystemClock.elapsedRealtime();
+        if (now - sCardSfLastDump < 300L || sCardSfDumps >= 80) return;
+        sCardSfLastDump = now;
+        sCardSfDumps++;
+        java.io.File f = new java.io.File("/data/system/lively_cardsf.txt");
+        try {
+            Object sf = Class.forName("android.os.ServiceManager")
+                    .getMethod("getService", String.class).invoke(null, "SurfaceFlinger");
+            if (sf == null) {
+                XposedBridge.log(TAG + " cardsf " + tag + " SF_NULL");
+                return;
+            }
+            java.io.FileOutputStream fos = new java.io.FileOutputStream(f);
+            try {
+                sf.getClass().getMethod("dump", java.io.FileDescriptor.class, String[].class)
+                        .invoke(sf, fos.getFD(), new String[]{});
+                fos.flush();
+            } finally {
+                try { fos.close(); } catch (Throwable ignored) { }
+            }
+            java.io.BufferedReader br = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(new java.io.FileInputStream(f), "UTF-8"), 16384);
+            StringBuilder self = new StringBuilder();
+            StringBuilder parent = new StringBuilder();
+            StringBuilder ref = new StringBuilder();
+            int[] refCount = new int[]{0};
+            int parentId = sCardParentId;
+            String head = null;
+            StringBuilder cur = null;
+            int curId = -2;
+            String line;
+            while ((line = br.readLine()) != null) {
+                String tr = line.trim();
+                boolean isLayer = tr.startsWith("Layer [") || tr.startsWith("Layer 0x");
+                if (isLayer) {
+                    if (cur != null) {
+                        cardSfTake(curId, head, cur.toString(), taskId, self, parent, parentId, ref, refCount);
+                    }
+                    int lb = tr.indexOf('[');
+                    int rb = tr.indexOf(']');
+                    curId = -2;
+                    if (lb >= 0 && rb > lb) {
+                        try { curId = Integer.parseInt(tr.substring(lb + 1, rb).trim()); } catch (Throwable ignored) { }
+                        head = tr.substring(rb + 1).trim();
+                    } else {
+                        head = tr;
+                    }
+                    cur = new StringBuilder();
+                    continue;
+                }
+                if (cur == null) continue;
+                String tok;
+                if ((tok = cardSfTok(tr, "shadowLength=", 40)) != null) cardSfAppend(cur, tok);
+                if ((tok = cardSfTok(tr, "boxShadowSettings=", 90)) != null) cardSfAppend(cur, tok);
+                if ((tok = cardSfTok(tr, "cornerRadius=", 150)) != null) cardSfAppend(cur, tok);
+                if ((tok = cardSfTok(tr, "composition=", 80)) != null) cardSfAppend(cur, tok);
+                if ((tok = cardSfBounds(tr)) != null) cardSfAppend(cur, tok);
+                if ((tok = cardSfTok(tr, "isVisible=", 300)) != null) cardSfAppend(cur, tok);
+            }
+            if (cur != null) {
+                cardSfTake(curId, head, cur.toString(), taskId, self, parent, parentId, ref, refCount);
+            }
+            try { br.close(); } catch (Throwable ignored) { }
+            XposedBridge.log(TAG + " cardsf " + tag + " SELF "
+                    + (self.length() == 0 ? "NOT_FOUND id=" + taskId : self.toString()));
+            if (parent.length() > 0) {
+                XposedBridge.log(TAG + " cardsf " + tag + " PARENT " + parent);
+            }
+            if (ref.length() > 0) {
+                XposedBridge.log(TAG + " cardsf " + tag + ref);
+            }
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + " cardsf " + tag + " err=" + t);
+        } finally {
+            try { if (f.exists()) f.delete(); } catch (Throwable ignored) { }
+        }
+    }
+
     private static String name(Object o) {
         return o == null ? "null" : o.getClass().getSimpleName() + "@"
                 + Integer.toHexString(System.identityHashCode(o));
@@ -2358,6 +2627,123 @@ public final class LivelyProbeHook {
             if (++n >= 14) break;
         }
         return sb.length() == 0 ? "-" : sb.toString();
+    }
+
+    // ---------------- 灰直角补丁命中探针（无条件打点，不走探针总开关门禁） ----------------
+
+    private static final ConcurrentHashMap<String, Long> sGcLast = new ConcurrentHashMap<>();
+
+    private static synchronized void gchit(String key, String msg) {
+        long now = SystemClock.elapsedRealtime();
+        Long last = sGcLast.get(key);
+        if (last != null && now - last < 120L) {
+            return;
+        }
+        sGcLast.put(key, now);
+        XposedBridge.log(TAG + " gchit " + msg);
+    }
+
+    private void hookGrayHit() {
+        Class<?> util = XposedHelpers.findClassIfExists("com.android.server.wm.FlexibleWindowUtils", mCl);
+        if (util != null) {
+            try {
+                XposedBridge.hookAllMethods(util, "clearLivelyBoxShadow", new XC_MethodHook() {
+                    @Override
+                    protected void beforeHookedMethod(MethodHookParam param) {
+                        Object sc = param.args != null && param.args.length > 1 ? param.args[1] : null;
+                        gchit("clear", "HIT clearLivelyBoxShadow sc=" + scName(sc) + caller());
+                    }
+                });
+                sHookedOk++;
+                XposedBridge.log(TAG + " gchit hooked FlexibleWindowUtils.clearLivelyBoxShadow");
+            } catch (Throwable t) {
+                sHookedFail++;
+                XposedBridge.log(TAG + " gchit clear FAILED: " + t);
+            }
+            try {
+                XposedBridge.hookAllMethods(util, "applyLivelyBoxShadow", new XC_MethodHook() {
+                    @Override
+                    protected void beforeHookedMethod(MethodHookParam param) {
+                        Object sc = param.args != null && param.args.length > 1 ? param.args[1] : null;
+                        Object r = param.args != null && param.args.length > 2 ? param.args[2] : null;
+                        gchit("apply", "HIT applyLivelyBoxShadow sc=" + scName(sc) + " r=" + r + caller());
+                    }
+                });
+                sHookedOk++;
+                XposedBridge.log(TAG + " gchit hooked FlexibleWindowUtils.applyLivelyBoxShadow");
+            } catch (Throwable t) {
+                sHookedFail++;
+                XposedBridge.log(TAG + " gchit apply FAILED: " + t);
+            }
+        } else {
+            XposedBridge.log(TAG + " gchit FlexibleWindowUtils missing");
+        }
+
+        Class<?> ad4 = XposedHelpers.findClassIfExists(
+                "com.android.server.wm.floathandle.LivelyFloatHandleView$LivelyFloatHandleRecyclerViewAdapter$4", mCl);
+        if (ad4 != null) {
+            try {
+                XposedBridge.hookAllMethods(ad4, "surfaceChanged", new XC_MethodHook() {
+                    @Override
+                    protected void beforeHookedMethod(MethodHookParam param) {
+                        Object[] a = param.args;
+                        gchit("sufchg", "HIT adapter$4.surfaceChanged fmt=" + (a != null && a.length > 1 ? a[1] : "?")
+                                + " w=" + (a != null && a.length > 2 ? a[2] : "?")
+                                + " h=" + (a != null && a.length > 3 ? a[3] : "?") + caller());
+                    }
+                });
+                sHookedOk++;
+                XposedBridge.log(TAG + " gchit hooked adapter$4.surfaceChanged");
+            } catch (Throwable t) {
+                sHookedFail++;
+                XposedBridge.log(TAG + " gchit surfaceChanged FAILED: " + t);
+            }
+        } else {
+            XposedBridge.log(TAG + " gchit adapter$4 missing");
+        }
+
+        Class<?> lspec = XposedHelpers.findClassIfExists(
+                "com.android.server.wm.FlexibleLivelyFloatHandleAnimationSpec", mCl);
+        if (lspec != null) {
+            for (final String m : new String[]{"onAnimEnd", "onAnimEnd2", "onAnimStart", "onAnimStart2"}) {
+                try {
+                    XposedBridge.hookAllMethods(lspec, m, new XC_MethodHook() {
+                        @Override
+                        protected void beforeHookedMethod(MethodHookParam param) {
+                            gchit("lspec|" + m, "HIT FlexibleLivelyFloatHandleAnimationSpec." + m + caller());
+                        }
+                    });
+                    sHookedOk++;
+                } catch (Throwable t) {
+                    sHookedFail++;
+                    XposedBridge.log(TAG + " gchit lspec " + m + " FAILED: " + t);
+                }
+            }
+            XposedBridge.log(TAG + " gchit hooked FlexibleLivelyFloatHandleAnimationSpec");
+        } else {
+            XposedBridge.log(TAG + " gchit FlexibleLivelyFloatHandleAnimationSpec missing");
+        }
+
+        Class<?> fspec = XposedHelpers.findClassIfExists(
+                "com.android.server.wm.FlexibleFloatHandleAnimationSpec", mCl);
+        if (fspec != null) {
+            for (final String m : new String[]{"defaultCallAnimationEnd", "defaultApplyAnimSpec"}) {
+                try {
+                    XposedBridge.hookAllMethods(fspec, m, new XC_MethodHook() {
+                        @Override
+                        protected void beforeHookedMethod(MethodHookParam param) {
+                            gchit("fspec|" + m, "HIT FlexibleFloatHandleAnimationSpec." + m + caller());
+                        }
+                    });
+                    sHookedOk++;
+                } catch (Throwable t) {
+                    sHookedFail++;
+                }
+            }
+            XposedBridge.log(TAG + " gchit hooked FlexibleFloatHandleAnimationSpec");
+        } else {
+            XposedBridge.log(TAG + " gchit FlexibleFloatHandleAnimationSpec missing");
+        }
     }
 
     // ---------------- 基础设施 ----------------

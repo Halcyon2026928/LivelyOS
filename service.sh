@@ -16,7 +16,7 @@ log "service.sh start"
 # 已装时一律跳过，不再做 md5 比对、不再覆盖——LSP 之后走自己的 APK 更新，
 # KSU 也只有刷入新模块才动它（那一步由 customize.sh 负责同步），两边独立升级互不影响。
 fw_ensure_lsp_apk() {
-  apk_lsp="$MODDIR/payload/livelyport_rmx3820.apk"
+  apk_lsp="$MODDIR/payload/livelyport_rmx5200.apk"
   pkg_lsp=io.github.halcyon2026928.gt8plivelyos
   old_pkg_lsp=com.livelyport.rmx3820
   [ -f "$apk_lsp" ] || { log "lsp: 模块内未附带入口 APK"; return 1; }

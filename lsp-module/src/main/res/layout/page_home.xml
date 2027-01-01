@@ -94,11 +94,13 @@
                 android:orientation="horizontal">
 
                 <View
+                    android:id="@+id/dot_home_status"
                     android:layout_width="8dp"
                     android:layout_height="8dp"
                     android:background="@drawable/bg_dot_accent" />
 
                 <TextView
+                    android:id="@+id/tv_home_status_title"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
@@ -118,6 +120,7 @@
             </LinearLayout>
 
             <TextView
+                android:id="@+id/tv_home_status_desc"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"

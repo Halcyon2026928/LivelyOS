@@ -13,7 +13,7 @@ MODPATH=${MODPATH:-${0%/*}}
 
 ui_print() { echo "$1"; }
 
-APK="$MODPATH/payload/livelyport_rmx3820.apk"
+APK="$MODPATH/payload/livelyport_rmx5200.apk"
 PKG=io.github.halcyon2026928.gt8plivelyos
 OLD_PKG=com.livelyport.rmx3820
 
