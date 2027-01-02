@@ -30,6 +30,7 @@ import android.widget.TextView;
 import io.github.halcyon2026928.gt8plivelyos.fw.ConfigProvider;
 import io.github.halcyon2026928.gt8plivelyos.fw.ModulePrefs;
 import io.github.halcyon2026928.gt8plivelyos.fw.SettingsStore;
+import io.github.halcyon2026928.gt8plivelyos.ui.LiveLogRecorder;
 
 /**
  * 模块设置界面（自由小窗装饰项）。
@@ -57,6 +58,8 @@ public class SettingsActivity extends Activity {
     public static final String KEY_CARD_COVER = io.github.halcyon2026928.gt8plivelyos.card.CardCoverHook.KEY_CARD_COVER;
     /** 抓取日志：打开后所有探针开始打日志，关闭则全部静默。 */
     public static final String KEY_PROBE_CAPTURE = "probe_capture";
+    /** 适配扫描日志：打开后扫描模块内两个 payload jar，输出方法/接口/混淆适配报告。 */
+    public static final String KEY_ADAPT_SCAN = "adapt_scan";
 
     /** 上滑关闭后卡片显示方式：0 裁剪页 / 1 启动页 / 2 官方（与 CardCoverHook 同一份 key）。 */
     public static final String KEY_DISPLAY_MODE = io.github.halcyon2026928.gt8plivelyos.card.CardCoverHook.KEY_DISPLAY_MODE;
@@ -88,6 +91,7 @@ public class SettingsActivity extends Activity {
     private Switch clearLivelyNotifSwitch;
     private Switch cardCoverSwitch;
     private Switch probeCaptureSwitch;
+    private Switch adaptScanSwitch;
     private SeekBar livelySeek;
     private TextView livelyValue;
     private boolean syncing = false;
@@ -146,6 +150,7 @@ public class SettingsActivity extends Activity {
         clearLivelyNotifSwitch = findViewById(R.id.switch_clear_lively_notif);
         cardCoverSwitch = findViewById(R.id.switch_card_cover);
         probeCaptureSwitch = findViewById(R.id.switch_probe_capture);
+        adaptScanSwitch = findViewById(R.id.switch_adapt_scan);
         livelySeek = findViewById(R.id.seek_lively_hours);
         livelyValue = findViewById(R.id.tv_lively_value);
 
@@ -219,8 +224,23 @@ public class SettingsActivity extends Activity {
                 public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
                     if (syncing) return;
                     writePref(KEY_PROBE_CAPTURE, isChecked);
+                    LiveLogRecorder.sync(isChecked);
                     io.github.halcyon2026928.gt8plivelyos.ui.ToastUtil.show(SettingsActivity.this,
                             getString(isChecked ? R.string.home_probe_on : R.string.home_probe_off));
+                }
+            });
+        }
+        if (adaptScanSwitch != null) {
+            adaptScanSwitch.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+                @Override
+                public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                    if (syncing) return;
+                    writePref(KEY_ADAPT_SCAN, isChecked);
+                    if (isChecked) {
+                        io.github.halcyon2026928.gt8plivelyos.ui.AdaptScanRunner.start(SettingsActivity.this);
+                    }
+                    io.github.halcyon2026928.gt8plivelyos.ui.ToastUtil.show(SettingsActivity.this,
+                            getString(isChecked ? R.string.home_adapt_on : R.string.home_adapt_off));
                 }
             });
         }
@@ -521,8 +541,15 @@ public class SettingsActivity extends Activity {
         clearLivelyNotifSwitch.setChecked(readPref(KEY_CLEAR_LIVELY_NOTIF, false));
         boolean cover = readPref(KEY_CARD_COVER, false);
         if (cardCoverSwitch != null) cardCoverSwitch.setChecked(cover);
+        boolean probeOn = readPref(KEY_PROBE_CAPTURE, false);
         if (probeCaptureSwitch != null) {
-            probeCaptureSwitch.setChecked(readPref(KEY_PROBE_CAPTURE, false));
+            probeCaptureSwitch.setChecked(probeOn);
+        }
+        if (adaptScanSwitch != null) {
+            adaptScanSwitch.setChecked(readPref(KEY_ADAPT_SCAN, false));
+        }
+        if (probeOn) {
+            LiveLogRecorder.sync(true);
         }
         int hours = readLivelyHours();
         if (livelySeek != null) livelySeek.setProgress(stepOfHours(hours));
@@ -1408,7 +1435,7 @@ public class SettingsActivity extends Activity {
         try {
             return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Throwable t) {
-            return "5.1.0";
+            return "5.1.1";
         }
     }
 
@@ -1463,6 +1490,7 @@ public class SettingsActivity extends Activity {
             intent.putExtra(KEY_CLEAR_KILL_PROCESS, prefs.getBoolean(KEY_CLEAR_KILL_PROCESS, false));
             intent.putExtra(KEY_CLEAR_LIVELY_NOTIF, prefs.getBoolean(KEY_CLEAR_LIVELY_NOTIF, false));
             intent.putExtra(KEY_PROBE_CAPTURE, prefs.getBoolean(KEY_PROBE_CAPTURE, false));
+            intent.putExtra(KEY_ADAPT_SCAN, prefs.getBoolean(KEY_ADAPT_SCAN, false));
             intent.putExtra(KEY_CARD_COVER, prefs.getBoolean(KEY_CARD_COVER, false));
             // 旧字段保留（system_server 侧日志与旧逻辑还认它），新字段给 Launcher 侧用。
             int displayMode = readDisplayMode(prefs);

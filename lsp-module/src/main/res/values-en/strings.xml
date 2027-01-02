@@ -101,7 +101,10 @@
     <string name="home_section_log">Export logs</string>
     <string name="home_log_desc">Export LSPosed and system logs for troubleshooting</string>
     <string name="home_log_action">Export</string>
-    <string name="home_version_placeholder">v5.1.0</string>
+    <string name="home_adapt_title">Adaptation scan log</string>
+    <string name="home_adapt_on">Adaptation scan enabled; scanning the two module jars</string>
+    <string name="home_adapt_off">Adaptation scan log disabled</string>
+    <string name="home_version_placeholder">v5.1.1</string>
     <string name="home_mount_apk">Module APK</string>
     <string name="mount_summary_checking">Checking…</string>
     <string name="mount_summary_ok">All good</string>

@@ -52,6 +52,16 @@ public final class LogExport {
                     + "for f in /data/adb/flexwin/*.log /data/adb/modules/flexwin/*.log; do "
                     + "[ -f \"$f\" ] && { echo; echo \"== $f\"; tail -n 1500 \"$f\"; }; done", 20);
             if (probeLog != null) put(zip, "探针日志.txt", probeLog);
+            String adaptLog = rootShell("cat /data/adb/flexwin_port/adapt.log 2>/dev/null", 8);
+            if (adaptLog == null || adaptLog.trim().isEmpty()) {
+                java.io.File f = new java.io.File(new java.io.File(context.getFilesDir(), "adapt_logs"),
+                        "adapt_report.txt");
+                if (f.isFile()) adaptLog = new String(java.nio.file.Files.readAllBytes(f.toPath()),
+                        java.nio.charset.StandardCharsets.UTF_8);
+            }
+            if (adaptLog != null && !adaptLog.trim().isEmpty()) {
+                put(zip, "适配扫描日志.txt", adaptLog);
+            }
             String props = rootShell("for f in /data/adb/modules/flexwin_port/module.prop /data/adb/modules/flexwin/module.prop; do "
                     + "[ -f \"$f\" ] && { echo; echo \"== $f\"; cat \"$f\"; }; done", 8);
             if (props != null) put(zip, "模块信息.txt", props);

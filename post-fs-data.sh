@@ -72,11 +72,6 @@ else
   log "[res] payload res missing"
 fi
 
-# ===== 探针 1：全量日志直写盘（-f 由 logcat 自己写文件，不用管道，开机早期不会断流）
-LOGDIR=$DATA/logs
-mkdir -p "$LOGDIR"
-nohup logcat -f "$LOGDIR/live.log" -b all -v threadtime -r 4096 -n 6 >/dev/null 2>&1 &
-
 # ===== 探针 2：javalevel 文件标记 + 卡开机时 SIGQUIT 抓线程栈
 MARK=/data/system/flexwin_probe.txt
 PROBE=$DATA/probe.log

@@ -105,7 +105,10 @@
     <string name="home_probe_desc">打开后启动全部探针，关闭则所有探针静默</string>
     <string name="home_probe_on">已开启抓取，探针开始记录</string>
     <string name="home_probe_off">已关闭抓取，探针全部静默</string>
-    <string name="home_version_placeholder">v5.1.0</string>
+    <string name="home_adapt_title">适配扫描日志</string>
+    <string name="home_adapt_on">已开启适配扫描，正在扫描模块内两个 jar</string>
+    <string name="home_adapt_off">已关闭适配扫描日志</string>
+    <string name="home_version_placeholder">v5.1.1</string>
     <string name="home_mount_apk">模块 APK</string>
     <string name="mount_summary_checking">检测中…</string>
     <string name="mount_summary_ok">全部正常</string>
